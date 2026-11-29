@@ -163,7 +163,7 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                                     <span className="hidden md:inline">
                                         {activeStation
                                             ? t("staffHeadlineDesktop", { station: stationDisplay })
-                                            : t("headlineDesktop")}
+                                            : t("headlineDesktop", { count: formattedCount })}
                                     </span>
                                 </h1>
                                 <p
