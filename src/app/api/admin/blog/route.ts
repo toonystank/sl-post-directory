@@ -14,10 +14,17 @@ function revalidateBlogRoutes(slug?: string) {
     revalidatePath("/blog");
     revalidatePath("/si/blog");
     revalidatePath("/ta/blog");
+    revalidatePath("/news");
+    revalidatePath("/si/news");
+    revalidatePath("/ta/news");
+    revalidatePath("/rss.xml");
     if (slug) {
         revalidatePath(`/blog/${slug}`);
         revalidatePath(`/si/blog/${slug}`);
         revalidatePath(`/ta/blog/${slug}`);
+        revalidatePath(`/news/${slug}`);
+        revalidatePath(`/si/news/${slug}`);
+        revalidatePath(`/ta/news/${slug}`);
     }
 }
 
@@ -116,6 +123,12 @@ export async function POST(req: NextRequest) {
             slug,
             excerpt,
             contentHtml,
+            titleSi,
+            excerptSi,
+            contentHtmlSi,
+            titleTa,
+            excerptTa,
+            contentHtmlTa,
             tags,
             published,
             category,
@@ -136,6 +149,8 @@ export async function POST(req: NextRequest) {
         }
 
         const cleanHtml = sanitizeRichHtml(contentHtml);
+        const cleanHtmlSi = contentHtmlSi?.trim() ? sanitizeRichHtml(contentHtmlSi) : null;
+        const cleanHtmlTa = contentHtmlTa?.trim() ? sanitizeRichHtml(contentHtmlTa) : null;
         const strippedText = cleanHtml.replace(/<[^>]*>?/gm, "");
         const words = strippedText.split(/\s+/).filter(Boolean).length;
         const readingTime = Math.max(1, Math.ceil(words / 200));
@@ -146,6 +161,12 @@ export async function POST(req: NextRequest) {
                 slug: cleanSlug,
                 excerpt,
                 contentHtml: cleanHtml,
+                titleSi: titleSi?.trim() || null,
+                excerptSi: excerptSi?.trim() || null,
+                contentHtmlSi: cleanHtmlSi,
+                titleTa: titleTa?.trim() || null,
+                excerptTa: excerptTa?.trim() || null,
+                contentHtmlTa: cleanHtmlTa,
                 tags,
                 published,
                 category,

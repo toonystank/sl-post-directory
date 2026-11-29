@@ -3,10 +3,16 @@ const { PrismaClient } = require("@prisma/client");
 
 const EXPECTED_COLUMNS = [
     "category",
+    "contentHtmlSi",
+    "contentHtmlTa",
     "coverCaption",
     "coverImage",
+    "excerptSi",
+    "excerptTa",
     "featured",
     "sourceUrl",
+    "titleSi",
+    "titleTa",
 ];
 
 async function main() {
@@ -32,7 +38,13 @@ async function main() {
               ADD COLUMN IF NOT EXISTS "coverImage" TEXT,
               ADD COLUMN IF NOT EXISTS "coverCaption" TEXT,
               ADD COLUMN IF NOT EXISTS "featured" BOOLEAN NOT NULL DEFAULT false,
-              ADD COLUMN IF NOT EXISTS "sourceUrl" TEXT
+              ADD COLUMN IF NOT EXISTS "sourceUrl" TEXT,
+              ADD COLUMN IF NOT EXISTS "titleSi" TEXT,
+              ADD COLUMN IF NOT EXISTS "excerptSi" TEXT,
+              ADD COLUMN IF NOT EXISTS "contentHtmlSi" TEXT,
+              ADD COLUMN IF NOT EXISTS "titleTa" TEXT,
+              ADD COLUMN IF NOT EXISTS "excerptTa" TEXT,
+              ADD COLUMN IF NOT EXISTS "contentHtmlTa" TEXT
         `);
 
         await prisma.$executeRawUnsafe(`
@@ -45,7 +57,19 @@ async function main() {
             FROM information_schema.columns
             WHERE table_schema = current_schema()
               AND table_name = 'BlogPost'
-              AND column_name IN ('category', 'coverImage', 'coverCaption', 'featured', 'sourceUrl')
+              AND column_name IN (
+                'category',
+                'contentHtmlSi',
+                'contentHtmlTa',
+                'coverCaption',
+                'coverImage',
+                'excerptSi',
+                'excerptTa',
+                'featured',
+                'sourceUrl',
+                'titleSi',
+                'titleTa'
+              )
             ORDER BY column_name
         `);
 

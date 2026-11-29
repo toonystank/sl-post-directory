@@ -76,30 +76,30 @@ const LOCALE_METADATA: Record<
     }
 > = {
     en: {
-        defaultTitle: "Lanka Post Directory | Find Sri Lanka Post Offices & Postal Codes",
-        template: "%s | Lanka Post Directory",
+        defaultTitle: "Lanka Post | Sri Lanka Postal Utility — Track, Rates, News & 4,158 Offices",
+        template: "%s | Lanka Post",
         description:
-            "Search every post office in Sri Lanka — postal codes, opening hours, phone numbers and locations. Plus a 2026 postage calculator, parcel tracking and guides.",
+            "All-in-one Sri Lanka postal utility: track COD & SLP Courier parcels, calculate 2026 postage rates, read postal news & alerts, and search 4,158+ post offices.",
         ogDescription:
-            "Search 4,000+ Sri Lanka post offices — postal codes, opening hours, phone numbers, 2026 postage rates and parcel tracking.",
+            "Track Sri Lanka Post parcels, calculate 2026 postage rates, read postal news & alerts, and search 4,158+ post offices.",
         ogLocale: "en_US",
     },
     si: {
-        defaultTitle: "ලංකා තැපැල් නාමාවලිය | ශ්‍රී ලංකා තැපැල් කාර්යාල, තැපැල් කේත සහ ගාස්තු",
-        template: "%s | ලංකා තැපැල් නාමාවලිය",
+        defaultTitle: "ලංකා පෝස්ට් | ශ්‍රී ලංකා තැපැල් සේවා — ලුහුබැඳීම, ගාස්තු, පුවත් සහ කාර්යාල",
+        template: "%s | ලංකා පෝස්ට්",
         description:
-            "ශ්‍රී ලංකාවේ සියලුම තැපැල් කාර්යාල, තැපැල් කේත, දුරකථන අංක, විවෘත වේලාවන්, 2026 තැපැල් ගාස්තු සහ පාර්සල් ලුහුබැඳීම එකම තැනකින් සොයන්න.",
+            "ශ්‍රී ලංකාවේ සියලුම තැපැල් සේවා එකම තැනකින්: පාර්සල් ලුහුබැඳීම, 2026 තැපැල් ගාස්තු ගණනය, තැපැල් පුවත් සහ තැපැල් කාර්යාල 4,158+ ක තොරතුරු.",
         ogDescription:
-            "ශ්‍රී ලංකාවේ තැපැල් කාර්යාල 4,000+ ක තැපැල් කේත, දුරකථන අංක, 2026 තැපැල් ගාස්තු සහ පාර්සල් ලුහුබැඳීම.",
+            "ශ්‍රී ලංකාවේ තැපැල් කාර්යාල 4,158+ ක තැපැල් කේත, 2026 තැපැල් ගාස්තු, පුවත් සහ පාර්සල් ලුහුබැඳීම.",
         ogLocale: "si_LK",
     },
     ta: {
-        defaultTitle: "இலங்கை அஞ்சல் அடைவு | இலங்கை அஞ்சல் நிலையங்கள், அஞ்சல் குறியீடுகள் & கட்டணங்கள்",
-        template: "%s | இலங்கை அஞ்சல் அடைவு",
+        defaultTitle: "லங்கா போஸ்ட் | இலங்கை அஞ்சல் சேவை — கண்காணிப்பு, கட்டணம், செய்திகள் & நிலையங்கள்",
+        template: "%s | லங்கா போஸ்ட்",
         description:
-            "இலங்கையின் அனைத்து அஞ்சல் நிலையங்கள், அஞ்சல் குறியீடுகள், தொலைபேசி எண்கள், திறக்கும் நேரங்கள், 2026 தபால் கட்டணங்கள் மற்றும் பொதி கண்காணிப்பு.",
+            "இலங்கையின் அனைத்து அஞ்சல் சேவைகளும் ஒரே இடத்தில்: பொதி கண்காணிப்பு, 2026 தபால் கட்டண கணிப்பான், அஞ்சல் செய்திகள் & 4,158+ நிலையங்கள்.",
         ogDescription:
-            "இலங்கையின் 4,000+ அஞ்சல் நிலையங்கள், அஞ்சல் குறியீடுகள், 2026 தபால் கட்டணங்கள் மற்றும் பொதி கண்காணிப்பு.",
+            "இலங்கையின் 4,158+ அஞ்சல் நிலையங்கள், 2026 தபால் கட்டணங்கள், அஞ்சல் செய்திகள் மற்றும் பொதி கண்காணிப்பு.",
         ogLocale: "ta_LK",
     },
 };
@@ -133,7 +133,12 @@ export async function generateMetadata({
             "Lanka Post Directory",
             "Post Office Opening Hours",
         ],
-        applicationName: "Lanka Post Directory",
+        applicationName: "Lanka Post",
+        alternates: {
+            types: {
+                "application/rss+xml": `${siteUrl}/rss.xml`,
+            },
+        },
         appleWebApp: {
             capable: true,
             statusBarStyle: "default",

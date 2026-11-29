@@ -16,6 +16,7 @@ import {
     Github,
     Check,
     BookOpen,
+    FolderOpen,
     Download,
     RefreshCw,
     CheckCircle2,
@@ -338,16 +339,17 @@ export default function MoreSheet({ open, onOpenChange }: MoreSheetProps) {
                 <section className="mb-5">
                     <h3 className="label-mono mb-2 px-1">{t("account")}</h3>
                     <div className="rounded-2xl border border-border bg-card divide-y divide-border/70 overflow-hidden shadow-[var(--shadow-elev-1)]">
-                        {mailRoutingEnabled && (
-                            <Link href="/routing" onClick={close} className="tap flex items-center justify-between gap-3 px-3.5 py-3 font-medium hover:bg-muted/60">
-                                <span className="flex items-center gap-3">
-                                    <Route className="h-5 w-5 text-primary" /> {tNav("routing")}
-                                </span>
-                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-extrabold uppercase text-amber-900 dark:text-amber-300">
-                                    Beta
-                                </span>
-                            </Link>
-                        )}
+                        <Link href="/browse" onClick={close} className="tap flex items-center gap-3 px-3.5 py-3 font-medium hover:bg-muted/60">
+                            <FolderOpen className="h-5 w-5 text-muted-foreground" /> {tNav("browse")}
+                        </Link>
+                        <Link href="/routing" onClick={close} className="tap flex items-center justify-between gap-3 px-3.5 py-3 font-medium hover:bg-muted/60">
+                            <span className="flex items-center gap-3">
+                                <Route className="h-5 w-5 text-primary" /> {tNav("routing")}
+                            </span>
+                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-extrabold uppercase text-amber-900 dark:text-amber-300">
+                                Beta
+                            </span>
+                        </Link>
                         <Link href="/blog" onClick={close} className="tap flex items-center gap-3 px-3.5 py-3 font-medium hover:bg-muted/60">
                             <BookOpen className="h-5 w-5 text-muted-foreground" /> {tNav("blog")}
                         </Link>

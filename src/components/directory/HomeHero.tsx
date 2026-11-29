@@ -4,7 +4,7 @@ import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { m } from "motion/react";
 import { Link, useRouter } from "@/navigation";
-import { BookOpen, FolderOpen, Plane, Banknote, Mail, ChevronRight } from "lucide-react";
+import { AlertTriangle, Banknote, ChevronRight, FolderOpen, Mail, Newspaper, Package, Plane, Route } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HeroBackgroundFlyby, HeroPostalCluster, useHeroIdleScene } from "./HeroPostalScene";
 import SearchBar from "./SearchBar";
@@ -20,6 +20,11 @@ interface HomeHeroProps {
     total?: number;
     activeQuery?: string;
     searchRef?: React.Ref<HTMLDivElement>;
+    featuredAlert?: {
+        slug: string;
+        title: string;
+        excerpt: string;
+    } | null;
 }
 
 /** Segmented "Name | Area" control, printed-form style. */
@@ -58,7 +63,7 @@ export function ModeToggle({ searchMode, onModeChange, className }: { searchMode
     );
 }
 
-export default function HomeHero({ search, searchMode: controlledMode, total = 4036, activeQuery, searchRef }: HomeHeroProps) {
+export default function HomeHero({ search, searchMode: controlledMode, total = 4036, activeQuery, searchRef, featuredAlert = null }: HomeHeroProps) {
     const t = useTranslations("Home");
     const locale = useLocale();
     const isIndic = locale === "si" || locale === "ta";
@@ -101,7 +106,29 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
         >
             <HeroBackgroundFlyby activeScene={activeIdleScene} />
             <div className="container relative z-10 mx-auto px-4">
-                <div className="grid items-start md:items-center gap-3 md:gap-8 md:grid-cols-[minmax(0,1fr)_auto] pt-2 pb-2 md:pt-8 md:pb-6 lg:pt-10 lg:pb-8">
+                {featuredAlert && (
+                    <div className="pt-2.5 md:pt-4">
+                        <Link
+                            href={`/blog/${featuredAlert.slug}`}
+                            onClick={() => triggerHaptic("light")}
+                            className="tap flex items-center gap-2.5 rounded-md border-2 border-foreground bg-primary/10 px-3 py-2 shadow-[2px_2px_0_0_hsl(var(--foreground))] hover:bg-primary/15 transition-colors"
+                        >
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-foreground bg-primary text-primary-foreground">
+                                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary block leading-none mb-0.5">
+                                    {t("breakingAlert")}
+                                </span>
+                                <span className="font-heading text-xs sm:text-sm font-extrabold text-foreground block truncate">
+                                    {featuredAlert.title}
+                                </span>
+                            </span>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                        </Link>
+                    </div>
+                )}
+                <div className="grid items-start md:items-center gap-3 md:gap-8 md:grid-cols-[minmax(0,1fr)_auto] pt-2 pb-2 md:pt-6 md:pb-6 lg:pt-8 lg:pb-8">
                     {/* Copy + search */}
                     <div className="min-w-0">
                         {/* Mobile & Desktop Top Split: Text at top-left, Signature PillarBox + Postmarks at top-right on mobile */}
@@ -202,7 +229,7 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                     />
                 </div>
 
-                {/* Quick tools — calculator first (International + COD + Local, then Directory & Guides) */}
+                {/* Quick tools — All-in-one postal utility launchpad */}
                 <div className="pt-2.5 pb-4 md:pt-2 md:pb-10 [contain:layout_style]">
                     <h2
                         className={cn(
@@ -213,7 +240,7 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                         {t("quickTools")}
                     </h2>
 
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-4">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-4">
                         {/* International — airmail envelope */}
                         <div>
                             <Link
@@ -266,7 +293,7 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                                     aria-hidden="true"
                                     className="pointer-events-none absolute inset-x-0 bottom-0 top-[4px] md:top-[3px] rounded-[18px] bg-[#0D5327] md:bg-[hsl(var(--shadow-ink))]"
                                 />
-                                <span className="tap-3d-face relative z-10 flex h-full min-h-[116px] md:min-h-[146px] flex-col items-center justify-center gap-1 md:gap-2 rounded-[18px] bg-[#15803D] px-2 py-2.5 md:py-4 text-center text-white md:border-2 md:border-foreground">
+                                <span className="tap-3d-face relative z-10 flex h-full min-h-[108px] md:min-h-[146px] flex-col items-center justify-center gap-1 md:gap-2 rounded-[18px] bg-[#15803D] px-2 py-2.5 md:py-4 text-center text-white md:border-2 md:border-foreground">
                                     <span className="flex h-10 w-10 md:h-14 md:w-14 items-center justify-center rounded-full bg-white/15">
                                         <Banknote
                                             className="h-6 w-6 md:h-9 md:w-9 transition-transform duration-150 ease-out group-hover:-rotate-6 group-hover:scale-105 group-active:-rotate-6 group-active:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
@@ -294,10 +321,10 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                             </Link>
                         </div>
 
-                        {/* Local — SL Post red, full width on mobile, 3rd card on desktop */}
-                        <div className="col-span-2 md:col-span-1">
+                        {/* Track Parcel — SL Post Red */}
+                        <div>
                             <Link
-                                href={{ pathname: "/calculator", query: { mode: "local" } }}
+                                href="/track"
                                 onClick={() => triggerHaptic("light")}
                                 className="group tap-3d block h-full pb-[4px] md:pb-[3px]"
                             >
@@ -305,43 +332,76 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                                     aria-hidden="true"
                                     className="pointer-events-none absolute inset-x-0 bottom-0 top-[4px] md:top-[3px] rounded-[18px] bg-[#7E0E12] md:bg-[hsl(var(--shadow-ink))]"
                                 />
-                                <span className="tap-3d-face relative z-10 flex h-full items-center gap-2.5 rounded-[18px] bg-primary px-3 py-2.5 text-white md:min-h-[146px] md:flex-col md:justify-center md:gap-2 md:px-2 md:py-4 md:text-center md:border-2 md:border-foreground">
-                                    <span className="flex h-9 w-9 md:h-14 md:w-14 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
-                                        <Mail
-                                            className="h-5 w-5 md:h-9 md:w-9 transition-transform duration-150 ease-out group-hover:-rotate-6 group-hover:scale-105 group-active:-rotate-6 group-active:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
+                                <span className="tap-3d-face relative z-10 flex h-full min-h-[108px] md:min-h-[146px] flex-col items-center justify-center gap-1 md:gap-2 rounded-[18px] bg-primary px-2 py-2.5 md:py-4 text-center text-white md:border-2 md:border-foreground">
+                                    <span className="flex h-10 w-10 md:h-14 md:w-14 items-center justify-center rounded-full bg-white/15">
+                                        <Package
+                                            className="h-6 w-6 md:h-9 md:w-9 transition-transform duration-150 ease-out group-hover:-translate-y-0.5 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
                                             strokeWidth={2.2}
                                             aria-hidden="true"
                                         />
                                     </span>
-                                    <span className="min-w-0 flex-1 md:flex-initial">
-                                        <span
-                                            className={cn(
-                                                "block font-heading font-extrabold leading-tight [font-stretch:85%]",
-                                                isIndic ? "text-[14px] md:text-lg" : "text-base md:text-lg"
-                                            )}
-                                        >
-                                            {t("toolLocal")}
-                                        </span>
-                                        <span
-                                            className={cn(
-                                                "block font-medium leading-tight opacity-85 truncate md:whitespace-normal",
-                                                isIndic ? "text-[10px] md:text-xs" : "text-[11px] md:text-xs"
-                                            )}
-                                        >
-                                            {t("toolLocalSub")}
-                                        </span>
+                                    <span
+                                        className={cn(
+                                            "font-heading font-extrabold leading-tight [font-stretch:85%]",
+                                            isIndic ? "text-[14px] md:text-lg" : "text-base md:text-lg"
+                                        )}
+                                    >
+                                        {t("toolTrack")}
                                     </span>
-                                    <ChevronRight
-                                        className="h-5 w-5 shrink-0 md:hidden transition-transform duration-150 ease-out group-hover:translate-x-1 group-active:translate-x-1 motion-reduce:transition-none motion-reduce:transform-none"
-                                        aria-hidden="true"
-                                    />
+                                    <span
+                                        className={cn(
+                                            "font-medium leading-tight text-white/85",
+                                            isIndic ? "text-[10px] md:text-xs" : "text-[11px] md:text-xs"
+                                        )}
+                                    >
+                                        {t("toolTrackSub")}
+                                    </span>
+                                </span>
+                            </Link>
+                        </div>
+
+                        {/* Local — Pillar-Box Yellow */}
+                        <div>
+                            <Link
+                                href={{ pathname: "/calculator", query: { mode: "local" } }}
+                                onClick={() => triggerHaptic("light")}
+                                className="group tap-3d block h-full pb-[4px] md:pb-[3px]"
+                            >
+                                <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-x-0 bottom-0 top-[4px] md:top-[3px] rounded-[18px] bg-[#9A6F00] md:bg-[hsl(var(--shadow-ink))]"
+                                />
+                                <span className="tap-3d-face relative z-10 flex h-full min-h-[108px] md:min-h-[146px] flex-col items-center justify-center gap-1 md:gap-2 rounded-[18px] bg-secondary px-2 py-2.5 md:py-4 text-center text-secondary-foreground md:border-2 md:border-foreground">
+                                    <span className="flex h-10 w-10 md:h-14 md:w-14 items-center justify-center rounded-full bg-foreground/10">
+                                        <Mail
+                                            className="h-6 w-6 md:h-9 md:w-9 transition-transform duration-150 ease-out group-hover:-rotate-6 group-hover:scale-105 group-active:-rotate-6 group-active:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
+                                            strokeWidth={2.2}
+                                            aria-hidden="true"
+                                        />
+                                    </span>
+                                    <span
+                                        className={cn(
+                                            "font-heading font-extrabold leading-tight [font-stretch:85%]",
+                                            isIndic ? "text-[14px] md:text-lg" : "text-base md:text-lg"
+                                        )}
+                                    >
+                                        {t("toolLocal")}
+                                    </span>
+                                    <span
+                                        className={cn(
+                                            "font-medium leading-tight text-secondary-foreground/80",
+                                            isIndic ? "text-[10px] md:text-xs" : "text-[11px] md:text-xs"
+                                        )}
+                                    >
+                                        {t("toolLocalSub")}
+                                    </span>
                                 </span>
                             </Link>
                         </div>
                     </div>
 
-                    {/* Secondary tools — Directory & Guides side-by-side */}
-                    <div className="mt-2.5 md:mt-3 grid grid-cols-2 gap-2.5 md:gap-4">
+                    {/* Secondary utilities — Directory · Postal News · Post Routes (Beta) */}
+                    <div className="mt-2.5 md:mt-3 grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-4">
                         <div>
                             <Link
                                 href="/browse"
@@ -364,8 +424,24 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                                     isIndic ? "text-xs md:text-sm" : "text-sm"
                                 )}
                             >
-                                <BookOpen className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
+                                <Newspaper className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
                                 <span className="truncate">{t("toolGuides")}</span>
+                            </Link>
+                        </div>
+                        <div className="col-span-2 md:col-span-1">
+                            <Link
+                                href="/routing"
+                                onClick={() => triggerHaptic("light")}
+                                className={cn(
+                                    "tap flex w-full items-center justify-center gap-1.5 rounded-[14px] border border-border bg-card py-2.5 px-3 font-bold shadow-[var(--shadow-elev-1)] hover:bg-secondary/30 md:rounded-xl md:border-2 md:border-foreground md:shadow-[0_2px_0_0_hsl(var(--foreground))] md:hover:-translate-y-0.5 transition-all",
+                                    isIndic ? "text-xs md:text-sm" : "text-sm"
+                                )}
+                            >
+                                <Route className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
+                                <span className="truncate">{t("toolRoutes")}</span>
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-extrabold uppercase text-amber-900 dark:text-amber-300 shrink-0">
+                                    Beta
+                                </span>
                             </Link>
                         </div>
                     </div>

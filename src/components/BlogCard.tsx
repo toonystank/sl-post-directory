@@ -16,7 +16,15 @@ interface BlogCardProps {
     category?: string;
     coverImage?: string | null;
     featured?: boolean;
+    sourceDomain?: string | null;
+    availableLocales?: string[];
 }
+
+const LOCALE_CHIP: Record<string, string> = {
+    en: "EN",
+    si: "සිං",
+    ta: "த",
+};
 
 const CATEGORY_CLASS: Record<string, string> = {
     ALERT: "border-foreground bg-primary text-primary-foreground",
@@ -35,6 +43,8 @@ export default function BlogCard({
     category = "GUIDE",
     coverImage,
     featured = false,
+    sourceDomain = null,
+    availableLocales = [],
 }: BlogCardProps) {
     const t = useTranslations("Blog");
     const formattedDate = new Date(date).toLocaleDateString("en-US", {
@@ -89,6 +99,20 @@ export default function BlogCard({
                             <span className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold uppercase text-primary">
                                 <Star className="h-3 w-3 fill-current" aria-hidden="true" />
                                 {t("pinned")}
+                            </span>
+                        )}
+                        {sourceDomain && (
+                            <span className="rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                {sourceDomain}
+                            </span>
+                        )}
+                        {availableLocales.length > 1 && (
+                            <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] font-bold text-muted-foreground">
+                                {availableLocales.map((loc) => (
+                                    <span key={loc} className="rounded border border-border bg-background px-1 py-px">
+                                        {LOCALE_CHIP[loc] || loc.toUpperCase()}
+                                    </span>
+                                ))}
                             </span>
                         )}
                     </div>

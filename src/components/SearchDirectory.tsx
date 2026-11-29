@@ -234,26 +234,26 @@ export default function SearchDirectory({
     return (
         <section className="relative w-full overflow-x-clip">
             {/* Browse Directory Header */}
-            <div className="border-b-2 border-foreground bg-card/40 md:paper-grain">
-                <div className="container mx-auto px-4 py-3.5 md:py-8">
+            <div className="border-b border-border md:border-b-2 md:border-foreground bg-card/40 md:paper-grain">
+                <div className="container mx-auto px-3 sm:px-4 py-2.5 md:py-8">
                     <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-                        <div className="min-w-0">
-                            <h1 className="display text-2xl sm:text-3xl md:text-5xl break-words">
+                        <div className="sr-only md:not-sr-only min-w-0">
+                            <h1 className="display text-3xl md:text-5xl break-words">
                                 {tBrowse("title")}
                             </h1>
-                            <p className="hidden sm:block mt-1 text-sm md:text-base text-muted-foreground max-w-2xl">
+                            <p className="mt-1 text-sm md:text-base text-muted-foreground max-w-2xl">
                                 {tBrowse("lede")}
                             </p>
                         </div>
-                        {/* Shown only when left sidebar is collapsed (< lg) to avoid duplicate Name | Area toggle on desktop */}
+                        {/* Shown only on tablet (md..lg) where sidebar is collapsed */}
                         <ModeToggle
                             searchMode={searchMode}
                             onModeChange={handleModeSwitch}
-                            className="lg:hidden self-start md:self-auto shrink-0"
+                            className="hidden md:inline-flex lg:hidden self-start md:self-auto shrink-0"
                         />
                     </div>
 
-                    <div ref={searchContainerRef} className="mt-3 md:mt-4 max-w-3xl">
+                    <div ref={searchContainerRef} className="mt-0 md:mt-4 max-w-3xl">
                         <SearchBar
                             id="browse-hero"
                             inputRef={heroInputRef}
@@ -273,7 +273,7 @@ export default function SearchDirectory({
                     </div>
 
                     {/* Mobile & Tablet (< lg) 1-Tap Quick Filter Rail + A-Z strip */}
-                    <div className="mt-3 lg:hidden space-y-2">
+                    <div className="mt-2.5 lg:hidden space-y-2">
                         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-hide">
                             <button
                                 type="button"
@@ -282,10 +282,10 @@ export default function SearchDirectory({
                                     setFiltersOpen(true);
                                 }}
                                 className={cn(
-                                    "tap shrink-0 inline-flex h-9 items-center gap-1.5 rounded-full border-[1.5px] px-3 text-xs font-bold transition-colors",
+                                    "tap shrink-0 inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors md:border-[1.5px]",
                                     activeFilterCount > 0
                                         ? "border-foreground bg-foreground text-background"
-                                        : "border-foreground/70 bg-card text-foreground"
+                                        : "border-border bg-card text-foreground md:border-foreground/70"
                                 )}
                             >
                                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -297,6 +297,34 @@ export default function SearchDirectory({
                                 )}
                             </button>
 
+                            {/* Compact inline Name | Area mode switch on phones */}
+                            <div
+                                role="radiogroup"
+                                aria-label={t("searchBy")}
+                                className="md:hidden shrink-0 inline-flex h-8 items-center rounded-full border border-border bg-card p-0.5 text-[11px] font-bold"
+                            >
+                                {(["name", "division"] as const).map((mode) => {
+                                    const active = searchMode === mode;
+                                    return (
+                                        <button
+                                            key={mode}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={active}
+                                            onClick={() => handleModeSwitch(mode)}
+                                            className={cn(
+                                                "tap rounded-full px-2.5 h-full transition-colors",
+                                                active
+                                                    ? "bg-foreground text-background"
+                                                    : "text-muted-foreground hover:text-foreground"
+                                            )}
+                                        >
+                                            {mode === "name" ? t("modeName") : t("modeArea")}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
                             <button
                                 type="button"
                                 onClick={() =>
@@ -304,10 +332,10 @@ export default function SearchDirectory({
                                 }
                                 aria-pressed={activeDelivery === "yes"}
                                 className={cn(
-                                    "tap shrink-0 h-9 rounded-full border-[1.5px] px-3 text-xs font-bold transition-colors",
+                                    "tap shrink-0 h-8 rounded-full border px-3 text-xs font-bold transition-colors md:border-[1.5px]",
                                     activeDelivery === "yes"
-                                        ? "border-emerald-700 bg-emerald-600 text-white"
-                                        : "border-foreground/50 bg-card text-foreground"
+                                        ? "border-foreground bg-foreground text-background"
+                                        : "border-border bg-card text-foreground md:border-foreground/50"
                                 )}
                             >
                                 Delivery
@@ -320,10 +348,10 @@ export default function SearchDirectory({
                                 }
                                 aria-pressed={activeDelivery === "no"}
                                 className={cn(
-                                    "tap shrink-0 h-9 rounded-full border-[1.5px] px-3 text-xs font-bold transition-colors",
+                                    "tap shrink-0 h-8 rounded-full border px-3 text-xs font-bold transition-colors md:border-[1.5px]",
                                     activeDelivery === "no"
-                                        ? "border-amber-700 bg-amber-600 text-white"
-                                        : "border-foreground/50 bg-card text-foreground"
+                                        ? "border-foreground bg-secondary text-secondary-foreground"
+                                        : "border-border bg-card text-foreground md:border-foreground/50"
                                 )}
                             >
                                 Non-Delivery
@@ -347,10 +375,10 @@ export default function SearchDirectory({
                                             }
                                             aria-pressed={active}
                                             className={cn(
-                                                "tap shrink-0 h-9 rounded-full border-[1.5px] px-3 text-xs font-bold transition-colors",
+                                                "tap shrink-0 h-8 rounded-full border px-3 text-xs font-bold transition-colors md:border-[1.5px]",
                                                 active
                                                     ? "border-foreground bg-foreground text-background"
-                                                    : "border-foreground/50 bg-card text-foreground"
+                                                    : "border-border bg-card text-foreground md:border-foreground/50"
                                             )}
                                         >
                                             {shortLabel}
@@ -364,10 +392,10 @@ export default function SearchDirectory({
                                 onClick={handleToggle24Hour}
                                 aria-pressed={only24Hour}
                                 className={cn(
-                                    "tap shrink-0 h-9 rounded-full border-[1.5px] px-3 text-xs font-bold transition-colors",
+                                    "tap shrink-0 h-8 rounded-full border px-3 text-xs font-bold transition-colors md:border-[1.5px]",
                                     only24Hour
                                         ? "border-foreground bg-primary text-primary-foreground"
-                                        : "border-foreground/50 bg-card text-foreground"
+                                        : "border-border bg-card text-foreground md:border-foreground/50"
                                 )}
                             >
                                 24h
@@ -376,11 +404,11 @@ export default function SearchDirectory({
                             {mailRoutingEnabled && (
                                 <Link
                                     href="/routing"
-                                    className="tap shrink-0 inline-flex h-9 items-center gap-1.5 rounded-full border-[1.5px] border-primary/60 bg-primary/10 px-3 text-xs font-bold text-primary"
+                                    className="tap shrink-0 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/50 bg-primary/10 px-3 text-xs font-bold text-primary"
                                 >
                                     <Route className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Mail Route</span>
-                                    <span className="rounded bg-amber-500/20 px-1 py-px font-mono text-[9px] font-extrabold uppercase text-amber-900 dark:text-amber-300">
+                                    <span className="rounded bg-secondary/40 px-1 py-px font-mono text-[9px] font-extrabold uppercase text-foreground">
                                         Beta
                                     </span>
                                 </Link>
@@ -399,10 +427,10 @@ export default function SearchDirectory({
                                 }}
                                 aria-pressed={!activeLetter}
                                 className={cn(
-                                    "tap shrink-0 rounded-[5px] border-[1.5px] border-foreground px-2.5 h-8 font-mono text-xs font-bold transition-colors",
+                                    "tap shrink-0 rounded-md border px-2.5 h-7 font-mono text-[11px] font-bold transition-colors md:border-[1.5px] md:h-8 md:text-xs",
                                     !activeLetter
-                                        ? "bg-foreground text-background"
-                                        : "bg-card text-foreground hover:bg-secondary/40"
+                                        ? "border-foreground bg-foreground text-background"
+                                        : "border-border bg-card text-foreground hover:bg-secondary/40 md:border-foreground"
                                 )}
                             >
                                 ALL
@@ -416,10 +444,10 @@ export default function SearchDirectory({
                                         onClick={() => handleLetterFilter(letter)}
                                         aria-pressed={isSelected}
                                         className={cn(
-                                            "tap shrink-0 flex h-8 w-8 items-center justify-center rounded-[5px] border-[1.5px] border-foreground font-mono text-xs font-bold transition-colors",
+                                            "tap shrink-0 flex h-7 min-w-7 px-1.5 items-center justify-center rounded-md border font-mono text-[11px] font-bold transition-colors md:border-[1.5px] md:h-8 md:w-8 md:text-xs",
                                             isSelected
-                                                ? "bg-primary text-primary-foreground"
-                                                : "bg-card text-foreground hover:bg-secondary/40"
+                                                ? "border-primary bg-primary text-primary-foreground"
+                                                : "border-border bg-card text-foreground hover:bg-secondary/40 md:border-foreground"
                                         )}
                                     >
                                         {letter}
@@ -434,28 +462,53 @@ export default function SearchDirectory({
             {showStickySearch && (
                 <div
                     ref={stickySearchContainerRef}
-                    className="fixed top-[calc(var(--appbar-h)+env(safe-area-inset-top))] inset-x-0 z-40 lg:hidden border-b-2 border-foreground bg-background px-3 py-2"
+                    className="fixed top-[calc(52px+env(safe-area-inset-top))] inset-x-0 z-40 lg:hidden border-b border-border bg-background/95 backdrop-blur-md px-3 py-2"
                 >
-                    <SearchBar
-                        id="sticky"
-                        isSticky
-                        query={query}
-                        onQueryChange={setQuery}
-                        searchMode={searchMode}
-                        onSubmit={submitSearch}
-                        onClear={handleClearQuery}
-                        loading={loading}
-                        onSuggestionClick={handleSuggestionClick}
-                        onScanAddress={() => {
-                            triggerHaptic("light");
-                            setAddressScanOpen(true);
-                        }}
-                        containerRef={stickySearchContainerRef}
-                    />
+                    <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                            <SearchBar
+                                id="sticky"
+                                isSticky
+                                query={query}
+                                onQueryChange={setQuery}
+                                searchMode={searchMode}
+                                onSubmit={submitSearch}
+                                onClear={handleClearQuery}
+                                loading={loading}
+                                onSuggestionClick={handleSuggestionClick}
+                                onScanAddress={() => {
+                                    triggerHaptic("light");
+                                    setAddressScanOpen(true);
+                                }}
+                                containerRef={stickySearchContainerRef}
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                triggerHaptic("light");
+                                setFiltersOpen(true);
+                            }}
+                            aria-label={t("moreFilters")}
+                            className={cn(
+                                "tap relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border-2 transition-colors",
+                                activeFilterCount > 0
+                                    ? "border-foreground bg-foreground text-background"
+                                    : "border-foreground bg-card text-foreground"
+                            )}
+                        >
+                            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                            {activeFilterCount > 0 && (
+                                <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[9px] font-bold text-primary-foreground">
+                                    {activeFilterCount}
+                                </span>
+                            )}
+                        </button>
+                    </div>
                 </div>
             )}
 
-            <div className="container mx-auto px-4 py-6 md:py-10">
+            <div className="container mx-auto px-3 sm:px-4 py-3.5 md:py-10">
                 <div className="flex flex-col lg:flex-row items-start gap-8">
                     <DirectorySidebar
                         searchMode={searchMode}
@@ -480,9 +533,9 @@ export default function SearchDirectory({
                     />
 
                     <section ref={resultsSectionRef} className="flex-1 w-full min-w-0 scroll-mt-28 lg:scroll-mt-8">
-                        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="mb-3 md:mb-4 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                                <h2 className="font-heading text-2xl md:text-3xl font-extrabold [font-stretch:82%] truncate">
+                                <h2 className="font-heading text-lg sm:text-2xl md:text-3xl font-extrabold [font-stretch:82%] truncate">
                                     {activeLetter && query
                                         ? t("resultsForIn", { query, letter: activeLetter })
                                         : activeLetter
@@ -493,7 +546,7 @@ export default function SearchDirectory({
                                         ? `${activeDivision} Offices`
                                         : t("allOffices")}
                                 </h2>
-                                <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                                <p className="mt-0.5 font-mono text-[11px] sm:text-xs text-muted-foreground">
                                     {initialLoading
                                         ? t("searching")
                                         : isOfflineFallback
@@ -502,33 +555,13 @@ export default function SearchDirectory({
                                 </p>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="lg:hidden h-10"
-                                    onClick={() => {
-                                        triggerHaptic("light");
-                                        setFiltersOpen(true);
-                                    }}
-                                >
-                                    <SlidersHorizontal className="h-4 w-4" />
-                                    <span>{t("moreFilters")}</span>
-                                    {activeFilterCount > 0 && (
-                                        <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-[0.7rem] font-semibold text-primary-foreground">
-                                            {activeFilterCount}
-                                        </span>
-                                    )}
+                            <AddOfficeModal>
+                                <Button variant="outline" size="sm" className="h-8 sm:h-10 px-2.5 sm:px-3.5 text-xs sm:text-sm shrink-0 border-border md:border-foreground">
+                                    <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                    <span className="sm:hidden">Add</span>
+                                    <span className="hidden sm:inline">{t("addOffice")}</span>
                                 </Button>
-
-                                <AddOfficeModal>
-                                    <Button variant="default" size="sm" className="h-10">
-                                        <Plus className="h-4 w-4" />
-                                        <span>{t("addOffice")}</span>
-                                    </Button>
-                                </AddOfficeModal>
-                            </div>
+                            </AddOfficeModal>
                         </div>
 
                         {hasActiveFilters && (
@@ -614,11 +647,11 @@ export default function SearchDirectory({
                         )}
 
                         {stationHydrated && station && (
-                            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-foreground bg-emerald-500/10 px-3 py-2 text-xs">
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border md:border-2 md:border-foreground bg-card px-3 py-2 text-xs">
                                 <div className="flex items-center gap-2 min-w-0">
-                                    <Pin className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+                                    <Pin className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
                                     <span className="truncate font-semibold text-foreground">
-                                        <span className="font-mono uppercase text-[10px] text-emerald-800 dark:text-emerald-300 mr-1.5">
+                                        <span className="font-mono uppercase text-[10px] text-muted-foreground mr-1.5">
                                             {tStaff("myStationShort")}:
                                         </span>
                                         {station.name}

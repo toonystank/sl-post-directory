@@ -134,8 +134,30 @@ export default function TrackerClient({ initialQuery = "" }: TrackerClientProps)
 
     const [history, setHistory] = React.useState<HistoryEntry[]>([]);
     const [expandedBarcodes, setExpandedBarcodes] = React.useState<Set<string>>(() => new Set());
+    const [upstreamHealth, setUpstreamHealth] = React.useState<{
+        cod: { ok: boolean; slow: boolean; latencyMs: number | null };
+        slp: { ok: boolean; slow: boolean; latencyMs: number | null };
+    } | null>(null);
     const prevResultBarcodesRef = React.useRef<string[]>([]);
     const autoSubmittedRef = React.useRef(false);
+
+    React.useEffect(() => {
+        if (typeof navigator !== "undefined" && !navigator.onLine) return;
+        let cancelled = false;
+        fetch("/api/track/health")
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (!cancelled && data && data.cod && data.slp) {
+                    setUpstreamHealth({ cod: data.cod, slp: data.slp });
+                }
+            })
+            .catch(() => {
+                // Ignore transient probe errors when offline
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     React.useEffect(() => {
         const nextCodes = results.map((r) => r.barcode);
@@ -656,6 +678,32 @@ export default function TrackerClient({ initialQuery = "" }: TrackerClientProps)
                             <PillarBox className="relative z-10 w-[68px] h-auto" />
                         </div>
                     </div>
+
+                    {/* Upstream Server Health Status Pill */}
+                    {upstreamHealth && (
+                        <div className="mb-3">
+                            {upstreamHealth.cod.ok &&
+                            upstreamHealth.slp.ok &&
+                            !upstreamHealth.cod.slow &&
+                            !upstreamHealth.slp.slow ? (
+                                <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 font-mono text-[11px] font-semibold text-muted-foreground">
+                                    <span className="h-2 w-2 rounded-full bg-secondary" aria-hidden="true" />
+                                    <span>{t("healthAllOnline")}</span>
+                                </div>
+                            ) : (
+                                <div className="rounded-lg border border-foreground/50 bg-secondary/20 px-3 py-2 text-xs font-semibold text-foreground flex items-center gap-2">
+                                    <AlertCircle className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                                    <span>
+                                        {!upstreamHealth.cod.ok && !upstreamHealth.slp.ok
+                                            ? t("healthBothDown")
+                                            : !upstreamHealth.slp.ok || upstreamHealth.slp.slow
+                                              ? t("healthSlpDegraded")
+                                              : t("healthCodDegraded")}
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Unified Single-Row Search Bar (matches Homepage SearchBar.tsx) */}
                     <form onSubmit={handleFormSubmit} className="space-y-2.5">

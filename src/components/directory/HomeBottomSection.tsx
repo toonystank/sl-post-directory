@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ChevronDown, ChevronRight, Truck } from "lucide-react";
+import { ChevronDown, ChevronRight, Truck } from "lucide-react";
 import { Link } from "@/navigation";
 import { Button } from "@/components/ui/button";
 import CountryFlag from "@/components/brand/CountryFlag";
@@ -34,8 +34,23 @@ const TERMINAL_STATUSES = new Set([
 
 interface ActiveParcelPeek {
     barcode: string;
+    service: string;
     statusLabel: string;
     statusCategory: string;
+    checkedLabel: string;
+}
+
+function formatRelativeCheckTime(iso?: string): string {
+    if (!iso) return "";
+    const ts = new Date(iso).getTime();
+    if (!Number.isFinite(ts)) return "";
+    const diffMins = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+    if (diffMins < 1) return "Just now";
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    return `${diffDays}d ago`;
 }
 
 export interface DivisionLink {
@@ -43,20 +58,12 @@ export interface DivisionLink {
     slug: string;
 }
 
-export interface FeaturedAlertPeek {
-    slug: string;
-    title: string;
-    excerpt: string;
-}
-
 export default function HomeBottomSection({
     children,
     divisions = [],
-    featuredAlert = null,
 }: {
     children: React.ReactNode;
     divisions?: DivisionLink[];
-    featuredAlert?: FeaturedAlertPeek | null;
 }) {
     const t = useTranslations("Home");
     const [divisionsOpen, setDivisionsOpen] = React.useState(false);
@@ -73,8 +80,10 @@ export default function HomeBottomSection({
                 }
                 const parsed = JSON.parse(raw) as Array<{
                     barcode?: string;
+                    service?: string;
                     statusLabel?: string;
                     statusCategory?: string;
+                    checkedAt?: string;
                 }>;
                 if (!Array.isArray(parsed) || parsed.length === 0) {
                     setActiveParcel(null);
@@ -90,10 +99,14 @@ export default function HomeBottomSection({
                         (e) =>
                             e.statusCategory && !TERMINAL_STATUSES.has(e.statusCategory)
                     ) ?? valid[0];
+                const relTime = formatRelativeCheckTime(chosen.checkedAt);
+                const svcLabel = chosen.service === "slp" ? "SLP Courier" : "COD Parcel";
                 setActiveParcel({
                     barcode: String(chosen.barcode),
+                    service: svcLabel,
                     statusLabel: String(chosen.statusLabel),
                     statusCategory: String(chosen.statusCategory || "in_transit"),
+                    checkedLabel: relTime ? `${svcLabel} · Checked ${relTime}` : `${svcLabel} · Tap to refresh`,
                 });
             } catch {
                 setActiveParcel(null);
@@ -112,27 +125,6 @@ export default function HomeBottomSection({
     return (
         <section className="bg-card/50 py-6 md:py-14 flex-1">
             <div className="container mx-auto px-4 space-y-6 md:space-y-10">
-                {featuredAlert && (
-                    <Link
-                        href={`/blog/${featuredAlert.slug}`}
-                        onClick={() => triggerHaptic("light")}
-                        className="tap flex items-center gap-3 rounded-md border-2 border-foreground bg-primary/10 p-3.5 shadow-[3px_3px_0_0_hsl(var(--foreground))] hover:bg-primary/15 transition-colors"
-                    >
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-foreground bg-primary text-primary-foreground">
-                            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary block">
-                                {t("breakingAlert")}
-                            </span>
-                            <span className="font-heading text-sm sm:text-base font-extrabold text-foreground block truncate">
-                                {featuredAlert.title}
-                            </span>
-                        </span>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                    </Link>
-                )}
-
                 {/* Active Parcel Peek Card (mobile + desktop when user has tracked parcels) */}
                 {activeParcel && (
                     <Link
@@ -153,7 +145,7 @@ export default function HomeBottomSection({
                                 </span>
                             </span>
                             <span className="block text-xs text-muted-foreground truncate mt-0.5">
-                                {activeParcel.barcode}
+                                {activeParcel.checkedLabel} · {t("tapToRefresh")}
                             </span>
                         </span>
                         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

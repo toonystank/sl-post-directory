@@ -1,5 +1,11 @@
 ﻿import type { CapacitorConfig } from '@capacitor/cli';
 
+/**
+ * Note: Mobile app distribution currently targets the installable PWA + Android TWA
+ * (verified via `src/app/.well-known/assetlinks.json`), because this Next.js app
+ * uses SSR, Prisma, NextAuth, and live tracking API routes rather than static `output: 'export'`.
+ * If wrapping with Capacitor in the future, configure `server.url` to point to the hosted origin.
+ */
 const config: CapacitorConfig = {
   appId: 'com.toonystank.slpostdirectory',
   appName: 'Lanka Post',
@@ -12,11 +18,6 @@ const config: CapacitorConfig = {
     backgroundColor: '#FBF7EF',
     contentInset: 'never',
   },
-  plugins: {
-    AdMob: {
-      appId: 'ca-app-pub-3940256099942544~3347511713', // Test App ID
-    }
-  }
 };
 
 export default config;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { getPostBySlug } from "@/lib/blog";
+import { getPostBySlug, resolveLocalizedBlogPost } from "@/lib/blog";
 import { sanitizeRichHtml } from "@/lib/sanitize-html";
 import { isSafeExternalHttpUrl, safeJsonLd } from "@/lib/security";
 import { getVariablesMap, replacePlaceholders } from "@/lib/variables";
@@ -30,9 +30,10 @@ export async function generateMetadata({
 }: {
     params: Promise<{ locale: string; slug: string }>;
 }): Promise<Metadata> {
-    const { slug } = await params;
+    const { locale, slug } = await params;
     const post = await getPostBySlug(slug);
     if (!post) return { title: "Article Not Found" };
+    const localized = resolveLocalizedBlogPost(post, locale);
 
     const canonicalUrl = buildLocalizedUrl(`/blog/${slug}`, "en");
     const ogImages = post.coverImage
@@ -41,20 +42,20 @@ export async function generateMetadata({
                   url: `${post.coverImage.endsWith("/") ? post.coverImage : `${post.coverImage}/`}-/preview/1200x630/-/quality/smart/`,
                   width: 1200,
                   height: 630,
-                  alt: post.title,
+                  alt: localized.title,
               },
           ]
-        : getDefaultOpenGraphImages(post.title);
+        : getDefaultOpenGraphImages(localized.title);
 
     return {
-        title: post.title,
-        description: post.excerpt,
+        title: localized.title,
+        description: localized.excerpt,
         alternates: buildEnglishCanonicalAlternates(`/blog/${slug}`),
         openGraph: {
-            title: post.title,
-            description: post.excerpt,
+            title: localized.title,
+            description: localized.excerpt,
             url: canonicalUrl,
-            locale: getOgLocale("en"),
+            locale: getOgLocale(locale),
             type: "article",
             publishedTime: post.date.toISOString(),
             authors: [post.author],
@@ -80,7 +81,8 @@ export default async function BlogArticlePage({
         notFound();
     }
 
-    const htmlContent = sanitizeRichHtml(replacePlaceholders(post.contentHtml, variables));
+    const localized = resolveLocalizedBlogPost(post, locale);
+    const htmlContent = sanitizeRichHtml(replacePlaceholders(localized.contentHtml, variables));
     const category = post.category || "GUIDE";
     const categoryLabel =
         category === "ALERT"
@@ -101,8 +103,8 @@ export default async function BlogArticlePage({
     const jsonLd = {
         "@context": "https://schema.org",
         "@type": category !== "GUIDE" ? "NewsArticle" : "Article",
-        headline: post.title,
-        description: post.excerpt,
+        headline: localized.title,
+        description: localized.excerpt,
         datePublished: post.date.toISOString(),
         dateModified: post.updatedAt.toISOString(),
         url: buildLocalizedUrl(`/blog/${slug}`, locale),
@@ -117,7 +119,7 @@ export default async function BlogArticlePage({
         },
         publisher: {
             "@type": "Organization",
-            name: "Lanka Post Directory",
+            name: "Lanka Post",
             url: siteUrl,
         },
     };
@@ -159,8 +161,28 @@ export default async function BlogArticlePage({
                             {tag}
                         </span>
                     ))}
+                    {localized.availableLocales.length > 1 && (
+                        <span className="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
+                            <span>{t("availableIn")}:</span>
+                            {localized.availableLocales.map((loc) => (
+                                <Link
+                                    key={loc}
+                                    href={`/blog/${slug}`}
+                                    locale={loc}
+                                    className={cn(
+                                        "rounded border px-1.5 py-0.5 font-bold",
+                                        localized.activeLocale === loc
+                                            ? "border-foreground bg-foreground text-background"
+                                            : "border-border bg-card hover:border-foreground"
+                                    )}
+                                >
+                                    {loc === "si" ? "සිං" : loc === "ta" ? "த" : "EN"}
+                                </Link>
+                            ))}
+                        </span>
+                    )}
                 </div>
-                <h1 className="display text-3xl md:text-5xl mb-5">{post.title}</h1>
+                <h1 className="display text-3xl md:text-5xl mb-5">{localized.title}</h1>
                 <div className="border-y-2 border-foreground py-2.5 font-mono text-xs text-muted-foreground flex flex-wrap gap-4">
                     <span className="flex items-center gap-1.5">
                         <User className="w-3.5 h-3.5" aria-hidden="true" />
@@ -172,7 +194,7 @@ export default async function BlogArticlePage({
                     </span>
                     <span className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        {t("minRead", { minutes: post.readingTime })}
+                        {t("minRead", { minutes: localized.readingTime })}
                     </span>
                 </div>
             </header>
@@ -182,7 +204,7 @@ export default async function BlogArticlePage({
                     <div className="relative aspect-video w-full bg-muted">
                         <Image
                             src={`${post.coverImage.endsWith("/") ? post.coverImage : `${post.coverImage}/`}-/preview/1200x675/-/quality/smart/`}
-                            alt={post.title}
+                            alt={localized.title}
                             fill
                             unoptimized
                             className="object-cover"

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v12";
+const CACHE_VERSION = "v13";
 const STATIC_CACHE = `sl-post-static-${CACHE_VERSION}`;
 const PAGES_CACHE = `sl-post-pages-${CACHE_VERSION}`;
 const RSC_CACHE = `sl-post-rsc-${CACHE_VERSION}`;
@@ -20,7 +20,7 @@ const INSTALL_STATIC_URLS = [
   "/manifest.webmanifest",
 ];
 
-const APP_SHELL_PATH_RE = /^\/(?:(?:si|ta)\/)?(?:|calculator|browse|track|blog|about|privacy|terms|offline|rates(?:\/.*)?|district(?:\/.*)?)$/;
+const APP_SHELL_PATH_RE = /^\/(?:(?:si|ta)\/)?(?:|calculator|browse|track|blog|news|about|privacy|terms|offline|rates(?:\/.*)?|district(?:\/.*)?)$/;
 const SENSITIVE_PATH_RE = /^\/(?:(?:en|si|ta)\/)?(?:dashboard|login|register|suggest)(?:\/|$)/i;
 const SENSITIVE_API_PREFIXES = [
   "/api/auth",

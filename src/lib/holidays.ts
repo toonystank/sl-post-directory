@@ -337,3 +337,62 @@ export function getNextHoliday(locale: string = "en"): { name: string; date: str
     }
     return null;
 }
+
+export interface UpcomingPostalHolidayInfo {
+    isTodayHoliday: boolean;
+    todayName: string | null;
+    nextHoliday: { name: string; date: string; daysUntil: number } | null;
+}
+
+/**
+ * Evaluates today's holiday state plus the next upcoming Sri Lankan postal holiday
+ * (even when > 7 days away, wrapping cleanly across year-end).
+ */
+export function getUpcomingPostalHoliday(
+    locale: string = "en",
+    now: Date = new Date()
+): UpcomingPostalHolidayInfo {
+    const colombo = getColomboTimeParts(now);
+    const year = colombo.year;
+    const loc = (locale === "si" || locale === "ta" ? locale : "en") as "en" | "si" | "ta";
+    const dateLocale = loc === "si" ? "si-LK" : loc === "ta" ? "ta-LK" : "en-US";
+    const colomboTodayUtc = new Date(
+        Date.UTC(year, Number(colombo.month) - 1, Number(colombo.dayOfMonth))
+    );
+
+    const todayHoliday = holidays2026.find((h) => h.date === colombo.todayKey) ?? null;
+
+    let bestNext: { name: string; date: string; daysUntil: number } | null = null;
+    for (const holiday of holidays2026) {
+        const [month, day] = holiday.date.split("-").map(Number);
+        let targetYear = year;
+        let holidayDate = new Date(Date.UTC(targetYear, month - 1, day));
+        let diff = Math.round(
+            (holidayDate.getTime() - colomboTodayUtc.getTime()) / (1000 * 60 * 60 * 24)
+        );
+        if (diff <= 0) {
+            targetYear = year + 1;
+            holidayDate = new Date(Date.UTC(targetYear, month - 1, day));
+            diff = Math.round(
+                (holidayDate.getTime() - colomboTodayUtc.getTime()) / (1000 * 60 * 60 * 24)
+            );
+        }
+        if (!bestNext || diff < bestNext.daysUntil) {
+            bestNext = {
+                name: holiday.name[loc] || holiday.name.en,
+                date: holidayDate.toLocaleDateString(dateLocale, {
+                    month: "short",
+                    day: "numeric",
+                    timeZone: "UTC",
+                }),
+                daysUntil: diff,
+            };
+        }
+    }
+
+    return {
+        isTodayHoliday: Boolean(todayHoliday),
+        todayName: todayHoliday ? todayHoliday.name[loc] || todayHoliday.name.en : null,
+        nextHoliday: bestNext,
+    };
+}

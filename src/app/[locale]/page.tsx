@@ -3,7 +3,7 @@ import { setRequestLocale } from "next-intl/server";
 import HomeHero from "@/components/directory/HomeHero";
 import HomeBottomSection, { type DivisionLink } from "@/components/directory/HomeBottomSection";
 import BlogCard from "@/components/BlogCard";
-import { getFeaturedAlert, getLatestPosts } from "@/lib/blog";
+import { extractSourceDomain, getFeaturedAlert, getLatestPosts, resolveLocalizedBlogPost } from "@/lib/blog";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { loadLocalOffices } from "@/lib/local-sqlite";
 import { safeJsonLd } from "@/lib/security";
@@ -92,16 +92,24 @@ export default async function Home({
     const { locale } = await params;
     setRequestLocale(locale);
     const [posts, featuredAlert, { totalOffices, divisions }] = await Promise.all([
-        getLatestPosts(2),
+        getLatestPosts(3),
         getFeaturedAlert(),
         getHomeDirectoryStats(),
     ]);
+
+    const localizedAlert = featuredAlert
+        ? {
+              slug: featuredAlert.slug,
+              title: resolveLocalizedBlogPost(featuredAlert, locale).title,
+              excerpt: resolveLocalizedBlogPost(featuredAlert, locale).excerpt,
+          }
+        : null;
 
     const siteUrl = getSiteUrl();
     const jsonLd = {
         "@context": "https://schema.org",
         "@type": "WebSite",
-        name: "Lanka Post Directory",
+        name: "Lanka Post",
         url: buildLocalizedUrl("/", locale),
         potentialAction: {
             "@type": "SearchAction",
@@ -117,36 +125,30 @@ export default async function Home({
                 dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
             />
             <div suppressHydrationWarning className="w-full bg-background relative z-20">
-                <HomeHero total={totalOffices} />
+                <HomeHero total={totalOffices} featuredAlert={localizedAlert} />
             </div>
 
-            <HomeBottomSection
-                divisions={divisions}
-                featuredAlert={
-                    featuredAlert
-                        ? {
-                              slug: featuredAlert.slug,
-                              title: featuredAlert.title,
-                              excerpt: featuredAlert.excerpt,
-                          }
-                        : null
-                }
-            >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    {posts.map((post) => (
-                        <BlogCard
-                            key={post.slug}
-                            slug={post.slug}
-                            title={post.title}
-                            excerpt={post.excerpt}
-                            date={post.date}
-                            readingTime={post.readingTime}
-                            tags={post.tags}
-                            category={post.category || "GUIDE"}
-                            coverImage={post.coverImage}
-                            featured={Boolean(post.featured)}
-                        />
-                    ))}
+            <HomeBottomSection divisions={divisions}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {posts.map((post) => {
+                        const localized = resolveLocalizedBlogPost(post, locale);
+                        return (
+                            <BlogCard
+                                key={post.slug}
+                                slug={post.slug}
+                                title={localized.title}
+                                excerpt={localized.excerpt}
+                                date={post.date}
+                                readingTime={localized.readingTime}
+                                tags={post.tags}
+                                category={post.category || "GUIDE"}
+                                coverImage={post.coverImage}
+                                featured={Boolean(post.featured)}
+                                sourceDomain={extractSourceDomain(post.sourceUrl)}
+                                availableLocales={localized.availableLocales}
+                            />
+                        );
+                    })}
                 </div>
             </HomeBottomSection>
         </div>

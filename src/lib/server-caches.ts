@@ -4,6 +4,7 @@
  */
 
 import type { CompactOfficeIndex } from "./office-index";
+import type { RateConfig } from "./postage-rates";
 
 export interface PublicConfigCacheEntry {
     data: {
@@ -15,6 +16,11 @@ export interface PublicConfigCacheEntry {
     builtAt: number;
 }
 
+export interface ServerRateConfigCacheEntry {
+    config: RateConfig;
+    builtAt: number;
+}
+
 export interface SerializedOfficeIndexCacheEntry {
     json: string;
     etag: string;
@@ -23,6 +29,7 @@ export interface SerializedOfficeIndexCacheEntry {
 }
 
 let publicConfigCache: PublicConfigCacheEntry | null = null;
+let serverRateConfigCache: ServerRateConfigCacheEntry | null = null;
 let officeIndexCache: SerializedOfficeIndexCacheEntry | null = null;
 
 export function getPublicConfigCache(): PublicConfigCacheEntry | null {
@@ -33,8 +40,17 @@ export function setPublicConfigCache(entry: PublicConfigCacheEntry | null): void
     publicConfigCache = entry;
 }
 
+export function getServerRateConfigCache(): ServerRateConfigCacheEntry | null {
+    return serverRateConfigCache;
+}
+
+export function setServerRateConfigCache(entry: ServerRateConfigCacheEntry | null): void {
+    serverRateConfigCache = entry;
+}
+
 export function invalidatePublicConfigCache(): void {
     publicConfigCache = null;
+    serverRateConfigCache = null;
 }
 
 export function getOfficeIndexCache(): SerializedOfficeIndexCacheEntry | null {
