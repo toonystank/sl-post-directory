@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
 import { Link } from "@/navigation";
 import {
-    DEFAULT_RATE_CONFIG,
     calculateAllDomesticServices,
     formatWeightLabel,
 } from "@/lib/postage-rates";
+import { getServerRateConfig } from "@/lib/server-rates";
 import { formatLkrPlain } from "@/lib/rates-seo";
 import { safeJsonLd } from "@/lib/security";
 import { buildEnglishCanonicalAlternates, buildLocalizedUrl } from "@/lib/site";
@@ -36,11 +36,11 @@ export default async function LocalRatesPage({
 }: {
     params: Promise<{ locale: string }>;
 }) {
-    const { locale } = await params;
+    const [{ locale }, rateConfig] = await Promise.all([params, getServerRateConfig()]);
     setRequestLocale(locale);
 
     const rows = LOCAL_WEIGHTS.map((weightGrams) => {
-        const quotes = calculateAllDomesticServices(DEFAULT_RATE_CONFIG, weightGrams, {
+        const quotes = calculateAllDomesticServices(rateConfig, weightGrams, {
             registered: false,
             arReceipt: false,
         });

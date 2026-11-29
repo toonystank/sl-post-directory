@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
 import { Link } from "@/navigation";
 import { Plane, Banknote, Mail, ArrowRight, Globe } from "lucide-react";
-import { DEFAULT_RATE_CONFIG, calculateAllInternationalServices } from "@/lib/postage-rates";
+import { calculateAllInternationalServices } from "@/lib/postage-rates";
+import { getServerRateConfig } from "@/lib/server-rates";
 import {
     TOP_SEO_COUNTRY_CODES,
     POPULAR_WEIGHT_GRAMS,
@@ -37,14 +38,14 @@ export default async function RatesHubPage({
 }: {
     params: Promise<{ locale: string }>;
 }) {
-    const { locale } = await params;
+    const [{ locale }, rateConfig] = await Promise.all([params, getServerRateConfig()]);
     setRequestLocale(locale);
 
     const topCountries = TOP_SEO_COUNTRY_CODES.map((code) =>
-        DEFAULT_RATE_CONFIG.emsCountries.find((c) => c.code === code)
+        rateConfig.emsCountries.find((c) => c.code === code)
     ).filter((c): c is NonNullable<typeof c> => Boolean(c));
 
-    const allCountriesSorted = [...DEFAULT_RATE_CONFIG.emsCountries].sort((a, b) =>
+    const allCountriesSorted = [...rateConfig.emsCountries].sort((a, b) =>
         a.name.localeCompare(b.name)
     );
 
@@ -123,7 +124,7 @@ export default async function RatesHubPage({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {topCountries.map((country) => {
                         const slug = countryToSlug(country.name);
-                        const quotes = calculateAllInternationalServices(DEFAULT_RATE_CONFIG, country.code, 1000);
+                        const quotes = calculateAllInternationalServices(rateConfig, country.code, 1000);
                         const valid = quotes
                             .filter((q) => q.available && !q.result.error && !q.result.exceedsMaxWeight)
                             .sort((a, b) => a.result.totalCost - b.result.totalCost);

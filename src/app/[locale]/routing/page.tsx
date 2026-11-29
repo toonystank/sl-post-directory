@@ -101,11 +101,11 @@ export default async function RoutingPage({
             sessionUser?.role === "ADMIN" || sessionUser?.role === "SUPER_ADMIN";
 
         return (
-            <div className="container mx-auto max-w-xl px-4 py-10 md:py-16">
+            <div className="container mx-auto max-w-2xl px-4 py-8 md:py-14">
                 <div className="rounded-xl border-2 border-foreground bg-card overflow-hidden shadow-[0_3px_0_0_hsl(var(--foreground))]">
                     <div className="airmail-stripe h-1.5" aria-hidden="true" />
-                    <div className="p-6 sm:p-8 space-y-5 text-center">
-                        <div className="flex flex-col items-center gap-2">
+                    <div className="p-6 sm:p-8 space-y-5">
+                        <div className="flex flex-col items-center text-center gap-2">
                             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full border-2 border-foreground bg-amber-500/15 text-amber-900 dark:text-amber-300">
                                 {isAuthenticated && !betaAvailable ? (
                                     <AlertTriangle className="h-6 w-6" aria-hidden="true" />
@@ -119,11 +119,11 @@ export default async function RoutingPage({
                             </span>
                         </div>
 
-                        <div className="space-y-2">
+                        <div className="space-y-2 text-center">
                             <h1 className="display text-2xl sm:text-3xl">
                                 {t("betaGateTitle")}
                             </h1>
-                            <p className="text-sm text-muted-foreground leading-relaxed">
+                            <p className="text-sm text-muted-foreground leading-relaxed max-w-lg mx-auto">
                                 {!isAuthenticated
                                     ? t("betaGateSignInBody")
                                     : !betaAvailable
@@ -134,7 +134,30 @@ export default async function RoutingPage({
                             </p>
                         </div>
 
-                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                        {/* Visual Sample Route Preview */}
+                        <div className="rounded-lg border-2 border-dashed border-foreground/35 bg-background p-4 space-y-2.5">
+                            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-primary">
+                                {t("betaSampleLabel")}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                                <span className="rounded border border-border bg-card px-2 py-1">Peradeniya PO (20400)</span>
+                                <span aria-hidden="true" className="text-muted-foreground">&rarr;</span>
+                                <span className="rounded border border-border bg-card px-2 py-1">Kandy RMSC</span>
+                                <span aria-hidden="true" className="text-muted-foreground">&rarr;</span>
+                                <span className="rounded border border-foreground bg-primary px-2 py-1 text-primary-foreground">Colombo CME (01000)</span>
+                                <span aria-hidden="true" className="text-muted-foreground">&rarr;</span>
+                                <span className="rounded border border-border bg-card px-2 py-1">JAFFNA TPO</span>
+                                <span aria-hidden="true" className="text-muted-foreground">&rarr;</span>
+                                <span className="rounded border border-border bg-card px-2 py-1">Chavakachcheri PO</span>
+                            </div>
+                            <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs text-muted-foreground">
+                                <li className="rounded border border-border bg-card/70 px-2.5 py-2">{t("betaFeature1")}</li>
+                                <li className="rounded border border-border bg-card/70 px-2.5 py-2">{t("betaFeature2")}</li>
+                                <li className="rounded border border-border bg-card/70 px-2.5 py-2">{t("betaFeature3")}</li>
+                            </ul>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
                             {!isAuthenticated ? (
                                 <Button asChild size="lg" className="w-full sm:w-auto font-bold">
                                     <Link href="/login">

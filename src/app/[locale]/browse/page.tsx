@@ -33,11 +33,11 @@ export async function generateMetadata({
         description,
         alternates: buildLocalizedAlternates("/browse", locale),
         openGraph: {
-            title: `${title} | Lanka Post Directory`,
+            title: `${title} | Lanka Post`,
             description,
             url: buildLocalizedUrl("/browse", locale),
             locale: getOgLocale(locale),
-            images: getDefaultOpenGraphImages(`${title} | Lanka Post Directory`),
+            images: getDefaultOpenGraphImages(`${title} | Lanka Post`),
         },
     };
 }
@@ -183,17 +183,17 @@ export default async function BrowsePage({
             </Suspense>
 
             {divisionLinks.length > 0 && (
-                <section className="border-t-2 border-foreground/20 bg-card/40 py-8">
-                    <div className="container mx-auto px-4">
-                        <h2 className="font-heading text-lg sm:text-xl font-extrabold [font-stretch:82%] mb-3">
+                <section className="border-t border-border md:border-t-2 md:border-foreground/20 bg-card/40 py-6 md:py-8">
+                    <div className="container mx-auto px-3 sm:px-4">
+                        <h2 className="font-heading text-base sm:text-xl font-extrabold [font-stretch:82%] mb-3">
                             Browse Post Offices by Postal Division
                         </h2>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex gap-2 overflow-x-auto scrollbar-hide snap-carousel pb-1 md:flex-wrap md:overflow-visible md:pb-0">
                             {divisionLinks.map((div) => (
                                 <Link
                                     key={div.slug}
                                     href={`/district/${div.slug}`}
-                                    className="rounded-full border-[1.5px] border-foreground/45 bg-card px-3 py-1.5 text-xs font-semibold hover:border-foreground hover:bg-secondary/35 transition-colors"
+                                    className="tap shrink-0 whitespace-nowrap rounded-full border border-border md:border-[1.5px] md:border-foreground/45 bg-card px-3 py-1.5 text-xs font-semibold hover:border-foreground hover:bg-secondary/35 transition-colors"
                                 >
                                     {div.name}
                                 </Link>

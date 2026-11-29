@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import { Link, usePathname, useRouter } from "@/navigation";
-import { Home, FolderOpen, Calculator, Package, Menu } from "lucide-react";
+import { Home, Calculator, FolderOpen, Package, Newspaper } from "lucide-react";
 import { m } from "motion/react";
 import { cn } from "@/lib/utils";
 import { usePWA } from "@/context/PWAContext";
@@ -41,7 +41,7 @@ function checkHasActiveTrackedParcel(): boolean {
 
 /**
  * App-style bottom navigation for phones (hidden from md up).
- * Home · Rates · Browse · Track · More
+ * Home · Rates · Browse · Track · News
  */
 export default function BottomTabBar() {
     const t = useTranslations("App");
@@ -86,6 +86,7 @@ export default function BottomTabBar() {
         { href: "/calculator", label: t("tabRates"), icon: Calculator, active: !isOfflineFallback && (pathname.startsWith("/calculator") || pathname.startsWith("/rates")) },
         { href: "/browse", label: t("tabBrowse"), icon: FolderOpen, active: !isOfflineFallback && (pathname.startsWith("/browse") || pathname.startsWith("/office") || pathname.startsWith("/district")) },
         { href: "/track", label: t("tabTrack"), icon: Package, active: !isOfflineFallback && pathname.startsWith("/track") },
+        { href: "/blog", label: t("tabNews"), icon: Newspaper, active: !isOfflineFallback && (pathname.startsWith("/blog") || pathname.startsWith("/news")) },
     ];
 
     const prefetchTab = (href: string) => {
@@ -157,33 +158,6 @@ export default function BottomTabBar() {
                             </li>
                         );
                     })}
-                    <li>
-                        <button
-                            onClick={() => {
-                                triggerHaptic("light");
-                                setMoreOpen(true);
-                            }}
-                            aria-haspopup="dialog"
-                            aria-expanded={moreOpen}
-                            className={cn(
-                                "tap flex h-full w-full flex-col items-center justify-center gap-1 text-[0.68rem] font-semibold",
-                                moreOpen ? "text-primary" : "text-muted-foreground"
-                            )}
-                        >
-                            <span className="relative flex h-7 w-12 items-center justify-center rounded-full">
-                                {moreOpen && (
-                                    <m.span
-                                        layoutId="mobile-tab-pill"
-                                        transition={{ type: "spring", stiffness: 480, damping: 34 }}
-                                        className="absolute inset-0 rounded-full bg-secondary"
-                                        aria-hidden="true"
-                                    />
-                                )}
-                                <Menu className={cn("relative z-10 h-[1.15rem] w-[1.15rem]", moreOpen && "text-secondary-foreground")} />
-                            </span>
-                            <span className="leading-none">{t("tabMore")}</span>
-                        </button>
-                    </li>
                 </ul>
             </nav>
             <MoreSheet open={moreOpen} onOpenChange={setMoreOpen} />

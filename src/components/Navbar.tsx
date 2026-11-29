@@ -37,7 +37,7 @@ export default function Navbar() {
     const tStaff = useTranslations("Staff");
     const { locale, setLocale, prefetchLocale } = useInstantLocale();
     const { isInstalled, canNativePrompt, isIOS, triggerInstall, isOfflineFallbackPage } = usePWA();
-    const { station, hydrated: stationHydrated, mailRoutingEnabled } = useStaffStation();
+    const { station, hydrated: stationHydrated } = useStaffStation();
     const [scrolled, setScrolled] = React.useState(false);
     const [hasMounted, setHasMounted] = React.useState(false);
     const [stationSheetOpen, setStationSheetOpen] = React.useState(false);
@@ -80,7 +80,7 @@ export default function Navbar() {
 
     const isHome = !isOfflineFallback && pathname === "/";
     const isRatesPage = !isOfflineFallback && (pathname.startsWith("/calculator") || pathname.startsWith("/rates"));
-    const isTabRoot = !isOfflineFallback && ["/", "/browse", "/calculator", "/track", "/blog"].includes(pathname);
+    const isTabRoot = !isOfflineFallback && ["/", "/browse", "/calculator", "/track", "/blog", "/news"].includes(pathname);
 
     const mobileTitle =
         isOfflineFallback ? tInstall("offlinePageTitle")
@@ -88,8 +88,8 @@ export default function Navbar() {
         : pathname.startsWith("/calculator") || pathname.startsWith("/rates") ? tApp("titleRates")
         : pathname.startsWith("/district/") ? tApp("tabBrowse")
         : pathname.startsWith("/track") ? tApp("titleTrack")
-        : pathname === "/blog" ? tApp("titleGuides")
-        : pathname.startsWith("/blog/") ? tApp("titleGuide")
+        : pathname === "/blog" || pathname === "/news" ? tApp("titleGuides")
+        : pathname.startsWith("/blog/") || pathname.startsWith("/news/") ? tApp("titleGuide")
         : pathname.startsWith("/office/") ? tApp("titleOffice")
         : pathname.startsWith("/routing") ? t("routing")
         : pathname.startsWith("/suggest") ? tApp("titleSuggest")
@@ -103,11 +103,9 @@ export default function Navbar() {
         { href: "/", label: t("home"), active: isHome, soon: false, beta: false },
         { href: "/calculator", label: t("calculator"), active: !isOfflineFallback && (pathname.startsWith("/calculator") || pathname.startsWith("/rates")), soon: false, beta: false },
         { href: "/browse", label: t("browse"), active: !isOfflineFallback && (pathname.startsWith("/browse") || pathname.startsWith("/office") || pathname.startsWith("/district")), soon: false, beta: false },
-        ...(mailRoutingEnabled
-            ? [{ href: "/routing", label: t("routing"), active: !isOfflineFallback && pathname.startsWith("/routing"), soon: false, beta: true }]
-            : []),
+        { href: "/routing", label: t("routing"), active: !isOfflineFallback && pathname.startsWith("/routing"), soon: false, beta: true },
         { href: "/track", label: t("track"), active: !isOfflineFallback && pathname.startsWith("/track"), soon: false, beta: false },
-        { href: "/blog", label: t("blog"), active: !isOfflineFallback && pathname.startsWith("/blog"), soon: false, beta: false },
+        { href: "/blog", label: t("blog"), active: !isOfflineFallback && (pathname.startsWith("/blog") || pathname.startsWith("/news")), soon: false, beta: false },
         ...(isAdmin ? [{ href: "/dashboard", label: t("dashboard"), active: !isOfflineFallback && pathname.startsWith("/dashboard"), soon: false, beta: false }] : []),
     ];
 

@@ -13,10 +13,17 @@ function revalidateBlogRoutes(slug?: string) {
     revalidatePath("/blog");
     revalidatePath("/si/blog");
     revalidatePath("/ta/blog");
+    revalidatePath("/news");
+    revalidatePath("/si/news");
+    revalidatePath("/ta/news");
+    revalidatePath("/rss.xml");
     if (slug) {
         revalidatePath(`/blog/${slug}`);
         revalidatePath(`/si/blog/${slug}`);
         revalidatePath(`/ta/blog/${slug}`);
+        revalidatePath(`/news/${slug}`);
+        revalidatePath(`/si/news/${slug}`);
+        revalidatePath(`/ta/news/${slug}`);
     }
 }
 
@@ -74,6 +81,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
             slug,
             excerpt,
             contentHtml,
+            titleSi,
+            excerptSi,
+            contentHtmlSi,
+            titleTa,
+            excerptTa,
+            contentHtmlTa,
             tags,
             published,
             category,
@@ -105,6 +118,19 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
             readingTime = Math.max(1, Math.ceil(words / 200));
         }
 
+        const cleanHtmlSi =
+            contentHtmlSi === undefined
+                ? undefined
+                : contentHtmlSi?.trim()
+                  ? sanitizeRichHtml(contentHtmlSi)
+                  : null;
+        const cleanHtmlTa =
+            contentHtmlTa === undefined
+                ? undefined
+                : contentHtmlTa?.trim()
+                  ? sanitizeRichHtml(contentHtmlTa)
+                  : null;
+
         const post = await prisma.blogPost.update({
             where: { id },
             data: {
@@ -112,6 +138,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
                 ...(cleanSlug !== undefined && { slug: cleanSlug }),
                 ...(excerpt !== undefined && { excerpt }),
                 ...(cleanHtml !== undefined && { contentHtml: cleanHtml }),
+                ...(titleSi !== undefined && { titleSi: titleSi?.trim() || null }),
+                ...(excerptSi !== undefined && { excerptSi: excerptSi?.trim() || null }),
+                ...(cleanHtmlSi !== undefined && { contentHtmlSi: cleanHtmlSi }),
+                ...(titleTa !== undefined && { titleTa: titleTa?.trim() || null }),
+                ...(excerptTa !== undefined && { excerptTa: excerptTa?.trim() || null }),
+                ...(cleanHtmlTa !== undefined && { contentHtmlTa: cleanHtmlTa }),
                 ...(readingTime !== undefined && { readingTime }),
                 ...(tags !== undefined && { tags }),
                 ...(typeof published === "boolean" && { published }),

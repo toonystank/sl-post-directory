@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { setRequestLocale } from "next-intl/server";
 import { Link } from "@/navigation";
 import { DEFAULT_RATE_CONFIG } from "@/lib/postage-rates";
+import { getServerRateConfig } from "@/lib/server-rates";
 import {
     POPULAR_WEIGHT_GRAMS,
     buildCountryTariffTable,
@@ -38,13 +39,16 @@ export async function generateMetadata({
 }: {
     params: Promise<{ locale: string; country: string }>;
 }): Promise<Metadata> {
-    const { country: rawCountry } = await params;
-    const resolved = resolveCountryFromSlug(rawCountry);
+    const [{ country: rawCountry }, rateConfig] = await Promise.all([
+        params,
+        getServerRateConfig(),
+    ]);
+    const resolved = resolveCountryFromSlug(rawCountry, rateConfig);
     if (!resolved) {
         return { title: "Country Postage Rates Not Found" };
     }
 
-    const seo1kg = buildInternationalRateSeoData(resolved.country, 1000, "en");
+    const seo1kg = buildInternationalRateSeoData(resolved.country, 1000, "en", rateConfig);
     const priceSnippet = seo1kg.cheapest
         ? `1kg from ${formatLkrPlain(seo1kg.cheapest.result.totalCost)}`
         : "2026 Tariffs";
@@ -68,9 +72,12 @@ export default async function CountryRatesPage({
 }: {
     params: Promise<{ locale: string; country: string }>;
 }) {
-    const { locale, country: rawCountry } = await params;
+    const [{ locale, country: rawCountry }, rateConfig] = await Promise.all([
+        params,
+        getServerRateConfig(),
+    ]);
     setRequestLocale(locale);
-    const resolved = resolveCountryFromSlug(rawCountry);
+    const resolved = resolveCountryFromSlug(rawCountry, rateConfig);
 
     if (!resolved) {
         notFound();
@@ -82,8 +89,8 @@ export default async function CountryRatesPage({
     }
 
     const { country, canonicalSlug } = resolved;
-    const seo1kg = buildInternationalRateSeoData(country, 1000, locale);
-    const tariffRows = buildCountryTariffTable(country.code);
+    const seo1kg = buildInternationalRateSeoData(country, 1000, locale, rateConfig);
+    const tariffRows = buildCountryTariffTable(country.code, rateConfig);
 
     const breadcrumbJsonLd = {
         "@context": "https://schema.org",

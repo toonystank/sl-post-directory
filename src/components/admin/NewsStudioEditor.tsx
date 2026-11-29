@@ -34,6 +34,12 @@ export interface NewsPostDraftData {
     title: string;
     excerpt: string;
     contentHtml: string;
+    titleSi?: string;
+    excerptSi?: string;
+    contentHtmlSi?: string;
+    titleTa?: string;
+    excerptTa?: string;
+    contentHtmlTa?: string;
     tags: string[];
     published: boolean;
     category: "NEWS" | "ALERT" | "TARIFF" | "GUIDE";
@@ -43,6 +49,14 @@ export interface NewsPostDraftData {
     sourceUrl: string;
     author: string;
 }
+
+type StudioLocaleTab = "en" | "si" | "ta";
+
+const STUDIO_LOCALE_TABS: Array<{ code: StudioLocaleTab; label: string }> = [
+    { code: "en", label: "English (Default)" },
+    { code: "si", label: "සිංහල (Optional)" },
+    { code: "ta", label: "தமிழ் (Optional)" },
+];
 
 const TEMPLATES: Array<{
     id: string;
@@ -117,6 +131,7 @@ export default function NewsStudioEditor({
     const draftStorageKey = `lpd_news_draft_${initialPost?.id ?? "new"}`;
 
     const [mode, setMode] = React.useState<"write" | "preview">("write");
+    const [editLocale, setEditLocale] = React.useState<StudioLocaleTab>("en");
     const [settingsOpen, setSettingsOpen] = React.useState(false);
     const [saving, setSaving] = React.useState(false);
     const [errorMsg, setErrorMsg] = React.useState("");
@@ -127,6 +142,12 @@ export default function NewsStudioEditor({
     const [slugManuallyEdited, setSlugManuallyEdited] = React.useState(Boolean(initialPost?.id));
     const [excerpt, setExcerpt] = React.useState(initialPost?.excerpt || "");
     const [contentHtml, setContentHtml] = React.useState(initialPost?.contentHtml || "");
+    const [titleSi, setTitleSi] = React.useState(initialPost?.titleSi || "");
+    const [excerptSi, setExcerptSi] = React.useState(initialPost?.excerptSi || "");
+    const [contentHtmlSi, setContentHtmlSi] = React.useState(initialPost?.contentHtmlSi || "");
+    const [titleTa, setTitleTa] = React.useState(initialPost?.titleTa || "");
+    const [excerptTa, setExcerptTa] = React.useState(initialPost?.excerptTa || "");
+    const [contentHtmlTa, setContentHtmlTa] = React.useState(initialPost?.contentHtmlTa || "");
     const [tagsInput, setTagsInput] = React.useState((initialPost?.tags || []).join(", "));
     const [published, setPublished] = React.useState(initialPost ? initialPost.published : true);
     const [category, setCategory] = React.useState<"NEWS" | "ALERT" | "TARIFF" | "GUIDE">(
@@ -174,6 +195,12 @@ export default function NewsStudioEditor({
                     slug,
                     excerpt,
                     contentHtml,
+                    titleSi,
+                    excerptSi,
+                    contentHtmlSi,
+                    titleTa,
+                    excerptTa,
+                    contentHtmlTa,
                     tags: tagsInput
                         .split(",")
                         .map((s) => s.trim())
@@ -202,6 +229,12 @@ export default function NewsStudioEditor({
         slug,
         excerpt,
         contentHtml,
+        titleSi,
+        excerptSi,
+        contentHtmlSi,
+        titleTa,
+        excerptTa,
+        contentHtmlTa,
         tagsInput,
         published,
         category,
@@ -234,6 +267,12 @@ export default function NewsStudioEditor({
         setSlug(restorableDraft.slug || slugifyTitle(restorableDraft.title || ""));
         setExcerpt(restorableDraft.excerpt || "");
         setContentHtml(restorableDraft.contentHtml || "");
+        setTitleSi(restorableDraft.titleSi || "");
+        setExcerptSi(restorableDraft.excerptSi || "");
+        setContentHtmlSi(restorableDraft.contentHtmlSi || "");
+        setTitleTa(restorableDraft.titleTa || "");
+        setExcerptTa(restorableDraft.excerptTa || "");
+        setContentHtmlTa(restorableDraft.contentHtmlTa || "");
         setTagsInput((restorableDraft.tags || []).join(", "));
         setPublished(restorableDraft.published ?? true);
         setCategory(restorableDraft.category || "NEWS");
@@ -252,11 +291,33 @@ export default function NewsStudioEditor({
         return map;
     }, [variables]);
 
+    const activeTitle = editLocale === "si" ? titleSi : editLocale === "ta" ? titleTa : title;
+    const activeExcerpt = editLocale === "si" ? excerptSi : editLocale === "ta" ? excerptTa : excerpt;
+    const activeContentHtml =
+        editLocale === "si" ? contentHtmlSi : editLocale === "ta" ? contentHtmlTa : contentHtml;
+
+    const setActiveTitle = (val: string) => {
+        if (editLocale === "si") setTitleSi(val);
+        else if (editLocale === "ta") setTitleTa(val);
+        else handleTitleChange(val);
+    };
+    const setActiveExcerpt = (val: string) => {
+        if (editLocale === "si") setExcerptSi(val);
+        else if (editLocale === "ta") setExcerptTa(val);
+        else setExcerpt(val);
+    };
+    const setActiveContentHtml = (val: string) => {
+        if (editLocale === "si") setContentHtmlSi(val);
+        else if (editLocale === "ta") setContentHtmlTa(val);
+        else setContentHtml(val);
+    };
+
     const readingTimeEstimate = React.useMemo(() => {
-        const plain = contentHtml.replace(/<[^>]*>?/gm, "");
+        const source = activeContentHtml || contentHtml;
+        const plain = source.replace(/<[^>]*>?/gm, "");
         const words = plain.split(/\s+/).filter(Boolean).length;
         return Math.max(1, Math.ceil(words / 200));
-    }, [contentHtml]);
+    }, [activeContentHtml, contentHtml]);
 
     const handleSave = async (targetPublished?: boolean) => {
         const finalPublished = typeof targetPublished === "boolean" ? targetPublished : published;
@@ -264,7 +325,7 @@ export default function NewsStudioEditor({
         const cleanSlug = (slug.trim() || slugifyTitle(cleanTitle)).replace(/^-+|-+$/g, "");
 
         if (cleanTitle.length < 3 || !cleanSlug || !contentHtml.trim()) {
-            setErrorMsg("Headline, URL slug, and body content are required before saving.");
+            setErrorMsg("English headline, URL slug, and body content are required before saving.");
             return;
         }
 
@@ -277,6 +338,12 @@ export default function NewsStudioEditor({
                 slug: cleanSlug,
                 excerpt: excerpt.trim(),
                 contentHtml,
+                titleSi: titleSi.trim() || null,
+                excerptSi: excerptSi.trim() || null,
+                contentHtmlSi: contentHtmlSi.trim() || null,
+                titleTa: titleTa.trim() || null,
+                excerptTa: excerptTa.trim() || null,
+                contentHtmlTa: contentHtmlTa.trim() || null,
                 tags: tagsInput
                     .split(",")
                     .map((s) => s.trim())
@@ -453,6 +520,39 @@ export default function NewsStudioEditor({
 
                     {/* Category & Pin Bar */}
                     <div className="rounded-md border-2 border-foreground bg-card p-4 space-y-4">
+                        {/* Language Translation Tabs */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                            <span className="label-mono">Article Language</span>
+                            <div className="inline-flex rounded-md border border-foreground bg-muted p-0.5">
+                                {STUDIO_LOCALE_TABS.map((tab) => {
+                                    const hasSaved =
+                                        tab.code === "en"
+                                            ? Boolean(title.trim() && contentHtml.trim())
+                                            : tab.code === "si"
+                                              ? Boolean(titleSi.trim() && contentHtmlSi.trim())
+                                              : Boolean(titleTa.trim() && contentHtmlTa.trim());
+                                    return (
+                                        <button
+                                            key={tab.code}
+                                            type="button"
+                                            onClick={() => setEditLocale(tab.code)}
+                                            className={cn(
+                                                "tap min-h-[34px] rounded-sm px-2.5 text-xs font-bold inline-flex items-center gap-1.5",
+                                                editLocale === tab.code
+                                                    ? "bg-card text-foreground shadow-sm"
+                                                    : "text-muted-foreground hover:text-foreground"
+                                            )}
+                                        >
+                                            <span>{tab.label}</span>
+                                            {tab.code !== "en" && hasSaved && (
+                                                <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--status-open))]" aria-hidden="true" />
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap gap-1.5">
                                 {CATEGORY_OPTIONS.map((opt) => (
@@ -492,27 +592,37 @@ export default function NewsStudioEditor({
 
                         <div>
                             <label className="label-mono block mb-1.5" htmlFor="studio-headline">
-                                Headline
+                                Headline ({editLocale.toUpperCase()})
                             </label>
                             <Input
                                 id="studio-headline"
-                                value={title}
-                                onChange={(e) => handleTitleChange(e.target.value)}
-                                placeholder="e.g. Temporary Closure Notice or 2026 EMS Tariff Update"
+                                value={activeTitle}
+                                onChange={(e) => setActiveTitle(e.target.value)}
+                                placeholder={
+                                    editLocale === "si"
+                                        ? "සිංහල සිරස්තලය (විකල්ප)..."
+                                        : editLocale === "ta"
+                                          ? "தமிழ் தலைப்பு (விருப்பத்தேர்வு)..."
+                                          : "e.g. Temporary Closure Notice or 2026 EMS Tariff Update"
+                                }
                                 className="h-12 text-lg font-heading font-extrabold bg-background"
                             />
                         </div>
 
                         <div>
                             <label className="label-mono block mb-1.5" htmlFor="studio-excerpt">
-                                Short Summary (Shown on News Feed &amp; Google Search)
+                                Short Summary ({editLocale.toUpperCase()})
                             </label>
                             <textarea
                                 id="studio-excerpt"
                                 rows={2}
-                                value={excerpt}
-                                onChange={(e) => setExcerpt(e.target.value)}
-                                placeholder="1–2 crisp sentences explaining why this update matters..."
+                                value={activeExcerpt}
+                                onChange={(e) => setActiveExcerpt(e.target.value)}
+                                placeholder={
+                                    editLocale === "en"
+                                        ? "1–2 crisp sentences explaining why this update matters..."
+                                        : "Optional localized summary (falls back to English if blank)..."
+                                }
                                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             />
                         </div>
@@ -546,8 +656,9 @@ export default function NewsStudioEditor({
 
                     {/* Rich Text Editor */}
                     <TiptapRichEditor
-                        value={contentHtml}
-                        onChange={setContentHtml}
+                        key={editLocale}
+                        value={activeContentHtml}
+                        onChange={setActiveContentHtml}
                         variables={variables}
                     />
                 </div>
@@ -568,6 +679,9 @@ export default function NewsStudioEditor({
                             >
                                 {CATEGORY_OPTIONS.find((c) => c.value === category)?.label || category}
                             </span>
+                            <span className="font-mono text-xs uppercase px-2 py-0.5 border border-border bg-background text-muted-foreground">
+                                Preview: {editLocale.toUpperCase()}
+                            </span>
                             {featured && (
                                 <span className="font-mono text-xs font-bold uppercase text-primary flex items-center gap-1">
                                     <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
@@ -582,11 +696,11 @@ export default function NewsStudioEditor({
                         </div>
 
                         <h1 className="display text-3xl sm:text-4xl">
-                            {title.trim() || "Untitled Postal Dispatch"}
+                            {(activeTitle || title).trim() || "Untitled Postal Dispatch"}
                         </h1>
 
-                        {excerpt.trim() && (
-                            <p className="text-base text-muted-foreground leading-relaxed">{excerpt}</p>
+                        {(activeExcerpt || excerpt).trim() && (
+                            <p className="text-base text-muted-foreground leading-relaxed">{activeExcerpt || excerpt}</p>
                         )}
 
                         <div className="border-y-2 border-foreground py-2.5 font-mono text-xs text-muted-foreground flex flex-wrap gap-4">
@@ -627,7 +741,7 @@ export default function NewsStudioEditor({
                     <div
                         className="prose-custom max-w-[68ch] text-base leading-relaxed"
                         dangerouslySetInnerHTML={{
-                            __html: sanitizeRichHtml(replacePlaceholders(contentHtml, variablesMap)),
+                            __html: sanitizeRichHtml(replacePlaceholders(activeContentHtml || contentHtml, variablesMap)),
                         }}
                     />
 

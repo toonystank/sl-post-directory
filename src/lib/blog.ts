@@ -29,6 +29,85 @@ export function calculateReadingTime(text: string): number {
     return Math.max(1, Math.ceil(words / 200));
 }
 
+export type BlogLocaleCode = "en" | "si" | "ta";
+
+export interface LocalizableBlogPost {
+    title: string;
+    excerpt: string;
+    contentHtml: string;
+    readingTime: number;
+    titleSi?: string | null;
+    excerptSi?: string | null;
+    contentHtmlSi?: string | null;
+    titleTa?: string | null;
+    excerptTa?: string | null;
+    contentHtmlTa?: string | null;
+}
+
+export interface LocalizedBlogContent {
+    title: string;
+    excerpt: string;
+    contentHtml: string;
+    readingTime: number;
+    activeLocale: BlogLocaleCode;
+    availableLocales: BlogLocaleCode[];
+}
+
+export function resolveLocalizedBlogPost(
+    post: LocalizableBlogPost,
+    locale: string = "en"
+): LocalizedBlogContent {
+    const hasSi = Boolean(post.titleSi?.trim() && post.contentHtmlSi?.trim());
+    const hasTa = Boolean(post.titleTa?.trim() && post.contentHtmlTa?.trim());
+    const availableLocales: BlogLocaleCode[] = ["en"];
+    if (hasSi) availableLocales.push("si");
+    if (hasTa) availableLocales.push("ta");
+
+    if (locale === "si" && hasSi) {
+        const html = post.contentHtmlSi!.trim();
+        return {
+            title: post.titleSi!.trim(),
+            excerpt: post.excerptSi?.trim() || post.excerpt,
+            contentHtml: html,
+            readingTime: calculateReadingTime(html),
+            activeLocale: "si",
+            availableLocales,
+        };
+    }
+
+    if (locale === "ta" && hasTa) {
+        const html = post.contentHtmlTa!.trim();
+        return {
+            title: post.titleTa!.trim(),
+            excerpt: post.excerptTa?.trim() || post.excerpt,
+            contentHtml: html,
+            readingTime: calculateReadingTime(html),
+            activeLocale: "ta",
+            availableLocales,
+        };
+    }
+
+    return {
+        title: post.title,
+        excerpt: post.excerpt,
+        contentHtml: post.contentHtml,
+        readingTime: post.readingTime,
+        activeLocale: "en",
+        availableLocales,
+    };
+}
+
+export function extractSourceDomain(sourceUrl?: string | null): string | null {
+    if (!sourceUrl || typeof sourceUrl !== "string") return null;
+    try {
+        const parsed = new URL(sourceUrl.trim());
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+        return parsed.hostname.replace(/^www\./i, "");
+    } catch {
+        return null;
+    }
+}
+
 export interface FrontmatterData {
     title?: string;
     excerpt?: string;
@@ -144,6 +223,12 @@ function getLocalMarkdownPosts(): BlogPost[] {
                 author: String(data.author || "SL Post Directory Team"),
                 tags,
                 contentHtml: htmlContent,
+                titleSi: typeof data.titleSi === "string" && data.titleSi ? data.titleSi : null,
+                excerptSi: typeof data.excerptSi === "string" && data.excerptSi ? data.excerptSi : null,
+                contentHtmlSi: null,
+                titleTa: typeof data.titleTa === "string" && data.titleTa ? data.titleTa : null,
+                excerptTa: typeof data.excerptTa === "string" && data.excerptTa ? data.excerptTa : null,
+                contentHtmlTa: null,
                 readingTime: calculateReadingTime(htmlContent),
                 published: true,
                 category: normalizeBlogCategory(typeof data.category === "string" ? data.category : undefined),

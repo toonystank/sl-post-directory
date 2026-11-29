@@ -12,6 +12,7 @@ import {
     resolveCountryFromSlug,
 } from "@/lib/rates-seo";
 import { buildCanonicalToPathAlternates, buildLocalizedUrl } from "@/lib/site";
+import { getServerRateConfig } from "@/lib/server-rates";
 import { safeJsonLd } from "@/lib/security";
 import CountryFlag from "@/components/brand/CountryFlag";
 import PostageCalculator from "@/components/PostageCalculator";
@@ -28,8 +29,11 @@ export async function generateMetadata({
 }: {
     params: Promise<{ locale: string; country: string; weight: string }>;
 }): Promise<Metadata> {
-    const { country: rawCountry, weight: rawWeight } = await params;
-    const resolvedCountry = resolveCountryFromSlug(rawCountry);
+    const [{ country: rawCountry, weight: rawWeight }, rateConfig] = await Promise.all([
+        params,
+        getServerRateConfig(),
+    ]);
+    const resolvedCountry = resolveCountryFromSlug(rawCountry, rateConfig);
     const parsedWeight = parseWeightSlug(rawWeight);
 
     if (!resolvedCountry || !parsedWeight) {
@@ -39,7 +43,8 @@ export async function generateMetadata({
     const seo = buildInternationalRateSeoData(
         resolvedCountry.country,
         parsedWeight.grams,
-        "en"
+        "en",
+        rateConfig
     );
     const headlinePrice = seo.cheapest
         ? formatLkrPlain(seo.cheapest.result.totalCost)
@@ -67,9 +72,12 @@ export default async function CountryWeightRatePage({
 }: {
     params: Promise<{ locale: string; country: string; weight: string }>;
 }) {
-    const { locale, country: rawCountry, weight: rawWeight } = await params;
+    const [{ locale, country: rawCountry, weight: rawWeight }, rateConfig] = await Promise.all([
+        params,
+        getServerRateConfig(),
+    ]);
     setRequestLocale(locale);
-    const resolvedCountry = resolveCountryFromSlug(rawCountry);
+    const resolvedCountry = resolveCountryFromSlug(rawCountry, rateConfig);
     const parsedWeight = parseWeightSlug(rawWeight);
 
     if (!resolvedCountry || !parsedWeight) {
@@ -88,8 +96,8 @@ export default async function CountryWeightRatePage({
     }
 
     const { country, canonicalSlug } = resolvedCountry;
-    const seo = buildInternationalRateSeoData(country, parsedWeight.grams, locale);
-    const tariffRows = buildCountryTariffTable(country.code);
+    const seo = buildInternationalRateSeoData(country, parsedWeight.grams, locale, rateConfig);
+    const tariffRows = buildCountryTariffTable(country.code, rateConfig);
 
     return (
         <article className="container mx-auto max-w-5xl px-4 py-5 md:py-10 space-y-8">

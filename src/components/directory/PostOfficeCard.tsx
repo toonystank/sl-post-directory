@@ -86,25 +86,25 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
     };
 
     return (
-        <li className="cv-auto rounded-xl border-2 border-foreground bg-card shadow-[0_2px_0_0_hsl(var(--foreground))] transition-transform duration-150 hover:-translate-y-0.5 hover:border-primary/80 overflow-hidden">
+        <li className="cv-auto rounded-2xl border border-border bg-card shadow-[var(--shadow-elev-1)] md:rounded-xl md:border-2 md:border-foreground md:shadow-[0_2px_0_0_hsl(var(--foreground))] transition-transform duration-150 hover:-translate-y-0.5 hover:border-primary/80 overflow-hidden">
             {/* Primary Info & Postcode Row */}
-            <div className="px-3.5 pt-3 pb-2.5 sm:px-4">
+            <div className="px-3 pt-2.5 pb-2 sm:px-4 sm:pt-3 sm:pb-2.5">
                 <div className="flex items-start justify-between gap-2.5 sm:gap-4">
                     <Link
                         href={`/office/${office.slug}`}
                         className="group min-w-0 flex-1 focus:outline-none"
                     >
                         <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-heading text-[1.05rem] sm:text-lg font-extrabold leading-snug text-foreground group-hover:text-primary break-words">
+                            <span className="font-heading text-[1rem] sm:text-lg font-extrabold leading-snug text-foreground group-hover:text-primary break-words">
                                 {office.name}
                             </span>
                             {shortCode && (
-                                <span className="inline-block rounded border border-foreground/35 bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-foreground">
+                                <span className="inline-block rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold text-foreground">
                                     {shortCode}
                                 </span>
                             )}
                             {isMyStation && (
-                                <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                                <span className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground">
                                     {tStaff("myStationShort")}
                                 </span>
                             )}
@@ -114,14 +114,14 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
                             {metaParts && <span aria-hidden="true">·</span>}
                             <StatusDot status={status.status} label={statusLabel} className="text-xs sm:text-[0.82rem]" />
                             {isDeliveryYes && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
-                                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-bold text-foreground">
+                                    <CheckCircle2 className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                                     {tOffice("deliveryShort")}
                                 </span>
                             )}
                             {isDeliveryNo && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300">
-                                    <XCircle className="h-3 w-3" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1 rounded-full border border-secondary/45 bg-secondary/15 px-2 py-0.5 text-[10px] font-bold text-foreground">
+                                    <XCircle className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                                     {tOffice("nonDeliveryShort")}
                                 </span>
                             )}
@@ -129,41 +129,34 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
                     </Link>
 
                     {/* Copyable Postcode Badge */}
-                    <div className="shrink-0">
-                        {hasCode ? (
+                    {hasCode && (
+                        <div className="shrink-0">
                             <button
                                 type="button"
                                 onClick={handleCopyCode}
                                 aria-label={`${tActions("copy")} ${normalizedCode}`}
                                 title={copied ? tActions("copied") : `${tActions("copy")}: ${normalizedCode}`}
                                 className={cn(
-                                    "tap inline-flex h-10 items-center gap-1.5 rounded-md border-[1.5px] border-dashed px-2.5 font-mono text-xs sm:text-sm font-bold tracking-wide transition-colors",
+                                    "tap inline-flex h-8 sm:h-10 items-center gap-1.5 rounded-md border-[1.5px] border-dashed px-2 sm:px-2.5 font-mono text-xs sm:text-sm font-bold tracking-wide transition-colors",
                                     copied
-                                        ? "border-emerald-700 dark:border-emerald-400 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-                                        : "border-foreground/75 bg-background/70 text-foreground hover:bg-secondary/35"
+                                        ? "border-secondary bg-secondary/20 text-foreground"
+                                        : "border-foreground/60 bg-background/70 text-foreground hover:bg-secondary/35"
                                 )}
                             >
                                 <span>{normalizedCode}</span>
                                 {copied ? (
-                                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden="true" />
                                 ) : (
                                     <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                                 )}
                             </button>
-                        ) : (
-                            <span
-                                className="inline-flex h-10 items-center px-2 font-mono text-sm text-muted-foreground select-none"
-                                aria-hidden="true"
-                            >
-                                —
-                            </span>
-                        )}
-                    </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Controlling Office & RMSC Routing Strip */}
                 {(ctrl || office.rmsc) && (
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/15 px-2.5 py-2 text-xs">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/45 px-2.5 py-1.5 text-[11px] sm:text-xs">
                         {ctrl ? (
                             <Link
                                 href={`/office/${ctrl.slug}`}
@@ -248,12 +241,12 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
             </div>
 
             {/* Mobile-first Quick Action Bar */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(0,1fr))] divide-x divide-border border-t border-border bg-muted/25 text-xs font-semibold">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(0,1fr))] divide-x divide-border border-t border-border bg-muted/20 text-xs font-semibold">
                 {primaryPhone && (
                     <a
                         href={`tel:${primaryPhone.replace(/[^0-9+]/g, "")}`}
                         aria-label={`${tActions("call")} ${office.name} (${primaryPhone})`}
-                        className="tap flex h-10 items-center justify-center gap-1.5 px-2 text-foreground hover:bg-secondary/35 transition-colors"
+                        className="tap flex h-9 sm:h-10 items-center justify-center gap-1.5 px-2 text-foreground hover:bg-secondary/35 transition-colors"
                     >
                         <Phone className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
                         <span className="truncate">{primaryPhone}</span>
@@ -263,7 +256,7 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
                 {mailRoutingEnabled && (
                     <Link
                         href={buildRoutingHref(office.slug, hydrated ? station : null)}
-                        className="tap flex h-10 items-center justify-center gap-1.5 px-2 text-foreground hover:bg-secondary/35 transition-colors"
+                        className="tap flex h-9 sm:h-10 items-center justify-center gap-1.5 px-2 text-foreground hover:bg-secondary/35 transition-colors"
                     >
                         <Route className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
                         <span>{tOffice("routeAction")}</span>
@@ -272,7 +265,7 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
 
                 <Link
                     href={`/office/${office.slug}`}
-                    className="tap flex h-10 items-center justify-center gap-1 px-2 text-foreground hover:bg-secondary/35 transition-colors"
+                    className="tap flex h-9 sm:h-10 items-center justify-center gap-1 px-2 text-foreground hover:bg-secondary/35 transition-colors"
                 >
                     <span>{tOffice("detailsAction")}</span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

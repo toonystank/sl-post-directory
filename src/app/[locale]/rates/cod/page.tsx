@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
 import { Link } from "@/navigation";
 import {
-    DEFAULT_RATE_CONFIG,
     calculateCodPostage,
     formatWeightLabel,
 } from "@/lib/postage-rates";
+import { getServerRateConfig } from "@/lib/server-rates";
 import { formatLkrPlain } from "@/lib/rates-seo";
 import { safeJsonLd } from "@/lib/security";
 import { buildEnglishCanonicalAlternates, buildLocalizedUrl } from "@/lib/site";
@@ -43,13 +43,13 @@ export default async function CodRatesPage({
 }: {
     params: Promise<{ locale: string }>;
 }) {
-    const { locale } = await params;
+    const [{ locale }, rateConfig] = await Promise.all([params, getServerRateConfig()]);
     setRequestLocale(locale);
 
     const sampleRows = SAMPLE_COD_CASES.map((item) => ({
         ...item,
         weightLabel: formatWeightLabel(item.weightGrams),
-        result: calculateCodPostage(DEFAULT_RATE_CONFIG, item.weightGrams, item.codAmount),
+        result: calculateCodPostage(rateConfig, item.weightGrams, item.codAmount),
     }));
 
     const breadcrumbJsonLd = {
