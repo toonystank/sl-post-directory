@@ -1,19 +1,37 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
+export type PillarBoxIdleScene = "drop" | "parcel" | "chime" | null;
+
 /**
  * 3D-perspective Sri Lankan hexagonal concrete pillar postbox.
  * Modeled with low-pitched faceted cap, crisp architectural ink edges,
  * projecting hooded slot, heraldic postal horn medallion, collection schedule,
  * tall hinged DQ-2 door, embossed maker plaque, and hexagonal plinth.
  */
-export default function PillarBox({ className }: { className?: string }) {
+export default function PillarBox({
+    className,
+    idleScene = null,
+}: {
+    className?: string;
+    idleScene?: PillarBoxIdleScene;
+}) {
     const pen = "#1A1714";
     const rawId = React.useId();
     const id = "pb-" + rawId.replace(/[^a-zA-Z0-9-]/g, "");
 
     return (
-        <svg viewBox="0 0 240 330" className={cn("h-auto", className)} aria-hidden="true">
+        <svg
+            viewBox="0 0 240 330"
+            className={cn(
+                "h-auto",
+                idleScene && "overflow-visible",
+                idleScene === "drop" && "hero-pb-settle",
+                idleScene === "parcel" && "hero-pb-settle-heavy",
+                className
+            )}
+            aria-hidden="true"
+        >
             <defs>
                 <linearGradient id={`${id}-front-red`} x1="0" y1="0" x2="1" y2="0.9">
                     <stop offset="0%" stopColor="#D42126" />
@@ -49,6 +67,16 @@ export default function PillarBox({ className }: { className?: string }) {
                     <stop offset="0%" stopColor="#3B3530" />
                     <stop offset="100%" stopColor="#27231F" />
                 </linearGradient>
+                {(idleScene === "drop" || idleScene === "parcel") && (
+                    <clipPath id={`${id}-slot-clip`}>
+                        <rect x="-80" y="-120" width="400" height="227" />
+                    </clipPath>
+                )}
+                {idleScene === "chime" && (
+                    <clipPath id={`${id}-sheen-clip`}>
+                        <polygon points="49,52 186,52 186,246 49,246" />
+                    </clipPath>
+                )}
             </defs>
 
             {/* 3D concrete pad & contact drop shadow */}
@@ -166,28 +194,36 @@ export default function PillarBox({ className }: { className?: string }) {
                 <polyline points="74,170 146,170 146,121" fill="none" stroke="#EA423C" strokeWidth="0.9" opacity="0.72" />
 
                 {/* Raised roundel + crisp postal horn medallion */}
-                <circle cx="110" cy="147" r="20" fill="#C7191E" stroke="#780A0E" strokeWidth="1.2" />
-                <circle cx="110" cy="147" r="19" fill="none" stroke="#F04E47" strokeWidth="0.8" opacity="0.55" />
-                {/* Embossed top crown in cream-white */}
-                <path
-                    d="M 104 132.5 C 103 128, 108 127, 110 129.5 C 112 127, 117 128, 116 132.5 Z"
-                    fill="#FAF4EC"
-                    opacity="0.94"
-                />
-                <rect x="103.5" y="132.7" width="13" height="1.8" rx="0.7" fill="#FAF4EC" opacity="0.92" />
-                {/* Inner cream-white enamel disc */}
-                <circle cx="110" cy="147" r="11.5" fill="#FAF4EC" stroke="#850E13" strokeWidth="1" />
-                <circle cx="110" cy="147" r="9.4" fill="none" stroke="#C1181D" strokeWidth="0.7" opacity="0.45" />
-                {/* Crisp vector postal horn emblem inside white disc */}
-                <g fill="none" stroke="#201A17" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="110" cy="148.2" r="3.4" />
-                    <path d="M 103.5 144.8 L 116.5 144.8" />
-                    <path d="M 103 143.6 L 103 146" />
-                    <polygon points="116.5,144.8 119.2,142.8 119.2,146.8" fill="#201A17" />
-                    <path d="M 108.5 141.5 L 111.5 141.5" strokeWidth="1.2" />
+                <g className={idleScene === "chime" ? "hero-pb-horn" : undefined}>
+                    <circle cx="110" cy="147" r="20" fill="#C7191E" stroke="#780A0E" strokeWidth="1.2" />
+                    <circle cx="110" cy="147" r="19" fill="none" stroke="#F04E47" strokeWidth="0.8" opacity="0.55" />
+                    {/* Embossed top crown in cream-white */}
+                    <path
+                        d="M 104 132.5 C 103 128, 108 127, 110 129.5 C 112 127, 117 128, 116 132.5 Z"
+                        fill="#FAF4EC"
+                        opacity="0.94"
+                    />
+                    <rect x="103.5" y="132.7" width="13" height="1.8" rx="0.7" fill="#FAF4EC" opacity="0.92" />
+                    {/* Inner cream-white enamel disc */}
+                    <circle cx="110" cy="147" r="11.5" fill="#FAF4EC" stroke="#850E13" strokeWidth="1" />
+                    <circle cx="110" cy="147" r="9.4" fill="none" stroke="#C1181D" strokeWidth="0.7" opacity="0.45" />
+                    {/* Crisp vector postal horn emblem inside white disc */}
+                    <g fill="none" stroke="#201A17" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="110" cy="148.2" r="3.4" />
+                        <path d="M 103.5 144.8 L 116.5 144.8" />
+                        <path d="M 103 143.6 L 103 146" />
+                        <polygon points="116.5,144.8 119.2,142.8 119.2,146.8" fill="#201A17" />
+                        <path d="M 108.5 141.5 L 111.5 141.5" strokeWidth="1.2" />
+                    </g>
+                    {/* Lower arched motto ribbon ticks */}
+                    <path d="M 96.5 157 A 15 15 0 0 0 123.5 157" fill="none" stroke="#FAF4EC" strokeWidth="1.4" strokeDasharray="2 1.6" opacity="0.88" />
                 </g>
-                {/* Lower arched motto ribbon ticks */}
-                <path d="M 96.5 157 A 15 15 0 0 0 123.5 157" fill="none" stroke="#FAF4EC" strokeWidth="1.4" strokeDasharray="2 1.6" opacity="0.88" />
+                {idleScene === "chime" && (
+                    <>
+                        <circle className="hero-pb-sound-1" cx="110" cy="147" r="24" fill="none" stroke="#FACC15" strokeWidth="3.2" />
+                        <circle className="hero-pb-sound-2" cx="110" cy="147" r="24" fill="none" stroke="#FACC15" strokeWidth="2.2" />
+                    </>
+                )}
 
                 {/* Clean Stencil Collection Hours */}
                 <g fill="#FAF4EC" fontFamily="var(--font-plex), monospace" fontWeight="600" fontSize="6.5" opacity="0.94">
@@ -236,6 +272,12 @@ export default function PillarBox({ className }: { className?: string }) {
                 </text>
             </g>
 
+            {idleScene === "chime" && (
+                <g clipPath={`url(#${id}-sheen-clip)`}>
+                    <polygon className="hero-pb-sheen" points="20,90 195,-30 215,-5 40,115" fill="#FFFFFF" />
+                </g>
+            )}
+
             {/* Low-Pitched 3D Pyramidal Cap & Overhanging Eaves */}
             <g strokeLinejoin="round">
                 {/* Dark recessed underside soffit where eaves overhang the shaft */}
@@ -265,6 +307,33 @@ export default function PillarBox({ className }: { className?: string }) {
                 <polyline points="37,42 61,51 159,51 197,41" fill="none" stroke="#FF8D84" strokeWidth="1" opacity="0.65" />
                 <ellipse cx="120" cy="40" rx="16" ry="4.5" transform="rotate(-7 120 40)" fill="#FF897F" opacity="0.18" />
             </g>
+
+            {(idleScene === "drop" || idleScene === "parcel") && (
+                <>
+                    <g clipPath={`url(#${id}-slot-clip)`}>
+                        {idleScene === "drop" ? (
+                            <g className="hero-pb-letter">
+                                <rect x="83" y="79" width="54" height="30" rx="3" fill="#FFFDF8" stroke="#1D4E9E" strokeWidth="2.8" />
+                                <path d="M84.5 81 L110 97.5 L135.5 81" fill="none" stroke="#D7263D" strokeWidth="2.4" strokeLinejoin="round" />
+                                <rect x="123" y="83.5" width="9" height="10" rx="1" fill="#D7263D" />
+                                <rect x="125" y="85.5" width="5" height="6" fill="#FACC15" />
+                            </g>
+                        ) : (
+                            <g className="hero-pb-parcel">
+                                <rect x="82" y="78" width="56" height="30" rx="3.5" fill="#D6A874" stroke="#6B4423" strokeWidth="2.6" />
+                                <rect x="83" y="89" width="54" height="7" fill="#D7263D" />
+                                <rect x="105" y="79" width="10" height="28" fill="#FACC15" />
+                                <rect x="88" y="82.5" width="13" height="5.5" rx="1" fill="#FFFDF8" />
+                            </g>
+                        )}
+                    </g>
+                    <g className="hero-pb-spark">
+                        <line x1="72" y1="97" x2="60" y2="90" stroke="#FACC15" strokeWidth="3" strokeLinecap="round" />
+                        <line x1="148" y1="97" x2="160" y2="90" stroke="#FACC15" strokeWidth="3" strokeLinecap="round" />
+                        <line x1="110" y1="81" x2="110" y2="69" stroke="#FACC15" strokeWidth="3" strokeLinecap="round" />
+                    </g>
+                </>
+            )}
         </svg>
     );
 }

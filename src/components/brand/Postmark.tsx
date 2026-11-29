@@ -21,6 +21,8 @@ interface PostmarkProps {
     time?: string;
     /** Counter / sorting bay letter rendered at base of lower crescent (e.g. "A", "C") */
     bay?: string;
+    /** Skip SVG noise displacement filter while animating on low-power devices */
+    disableFilter?: boolean;
     className?: string;
 }
 
@@ -60,9 +62,11 @@ export default function Postmark({
     date = "17 NOV 26",
     time,
     bay,
+    disableFilter = false,
     className,
 }: PostmarkProps) {
     const box = boxSize ?? SIZES[size].box;
+    const useFilter = size === "lg" && !disableFilter;
     const color = tone === "red" ? "hsl(var(--primary))" : "hsl(var(--foreground))";
     const width = waves ? box * 1.75 : box;
     const rawId = React.useId();
@@ -97,7 +101,7 @@ export default function Postmark({
                 <clipPath id={coreClipId}>
                     <circle cx="50" cy="50" r="28.1" />
                 </clipPath>
-                {size === "lg" && (
+                {useFilter && (
                     <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%">
                         <feTurbulence type="fractalNoise" baseFrequency="0.065" numOctaves="2" seed="7" result="noise" />
                         <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.75" xChannelSelector="R" yChannelSelector="G" />
@@ -105,7 +109,7 @@ export default function Postmark({
                 )}
             </defs>
 
-            <g filter={size === "lg" ? `url(#${filterId})` : undefined}>
+            <g filter={useFilter ? `url(#${filterId})` : undefined}>
                 {/* Concentric double outer rim, inner core ring, stars & obliterator waves */}
                 <g fill="none" stroke={color} opacity={tone === "red" ? 0.92 : 0.88}>
                     {/* Heavy outer border ring */}
