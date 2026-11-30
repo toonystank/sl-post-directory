@@ -93,6 +93,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
             coverImage,
             coverCaption,
             featured,
+            breakingUntil,
             sourceUrl,
             author,
         } = parsed.data;
@@ -151,6 +152,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
                 ...(coverImage !== undefined && { coverImage }),
                 ...(coverCaption !== undefined && { coverCaption: coverCaption?.trim() || null }),
                 ...(typeof featured === "boolean" && { featured }),
+                ...(breakingUntil !== undefined && {
+                    breakingUntil: breakingUntil ? new Date(breakingUntil) : null,
+                }),
                 ...(sourceUrl !== undefined && { sourceUrl }),
                 ...(author !== undefined && { author }),
             },

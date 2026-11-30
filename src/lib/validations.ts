@@ -118,6 +118,21 @@ const optionalSourceUrlSchema = z
         return val && val.length > 0 ? val : null;
     });
 
+const optionalBreakingUntilSchema = z
+    .string()
+    .trim()
+    .max(64)
+    .nullable()
+    .optional()
+    .refine(
+        (val) => !val || !Number.isNaN(new Date(val).getTime()),
+        "Invalid breaking alert expiry date"
+    )
+    .transform((val) => {
+        if (val === undefined) return undefined;
+        return val && val.length > 0 ? val : null;
+    });
+
 export const blogPostInputSchema = z.object({
     title: z.string().trim().min(3, "Headline must be at least 3 characters").max(200),
     slug: z.string().trim().min(2, "URL slug is required").max(160),
@@ -135,6 +150,7 @@ export const blogPostInputSchema = z.object({
     coverImage: optionalCoverImageSchema,
     coverCaption: z.string().trim().max(240).nullable().optional(),
     featured: z.boolean().optional().default(false),
+    breakingUntil: optionalBreakingUntilSchema,
     sourceUrl: optionalSourceUrlSchema,
     author: z.string().trim().min(1).max(80).optional(),
 });

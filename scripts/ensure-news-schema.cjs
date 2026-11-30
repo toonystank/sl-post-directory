@@ -2,6 +2,7 @@
 const { PrismaClient } = require("@prisma/client");
 
 const EXPECTED_COLUMNS = [
+    "breakingUntil",
     "category",
     "contentHtmlSi",
     "contentHtmlTa",
@@ -38,6 +39,7 @@ async function main() {
               ADD COLUMN IF NOT EXISTS "coverImage" TEXT,
               ADD COLUMN IF NOT EXISTS "coverCaption" TEXT,
               ADD COLUMN IF NOT EXISTS "featured" BOOLEAN NOT NULL DEFAULT false,
+              ADD COLUMN IF NOT EXISTS "breakingUntil" TIMESTAMP(3),
               ADD COLUMN IF NOT EXISTS "sourceUrl" TEXT,
               ADD COLUMN IF NOT EXISTS "titleSi" TEXT,
               ADD COLUMN IF NOT EXISTS "excerptSi" TEXT,
@@ -58,6 +60,7 @@ async function main() {
             WHERE table_schema = current_schema()
               AND table_name = 'BlogPost'
               AND column_name IN (
+                'breakingUntil',
                 'category',
                 'contentHtmlSi',
                 'contentHtmlTa',

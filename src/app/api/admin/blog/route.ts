@@ -80,6 +80,7 @@ export async function GET(req: NextRequest) {
                       coverImage: true,
                       coverCaption: true,
                       featured: true,
+                      breakingUntil: true,
                       sourceUrl: true,
                       createdAt: true,
                       updatedAt: true,
@@ -135,6 +136,7 @@ export async function POST(req: NextRequest) {
             coverImage,
             coverCaption,
             featured,
+            breakingUntil,
             sourceUrl,
             author,
         } = parsed.data;
@@ -173,6 +175,7 @@ export async function POST(req: NextRequest) {
                 coverImage: coverImage ?? null,
                 coverCaption: coverCaption?.trim() || null,
                 featured,
+                breakingUntil: breakingUntil ? new Date(breakingUntil) : null,
                 sourceUrl: sourceUrl ?? null,
                 author: author || auth.user.name || "Admin",
                 readingTime,

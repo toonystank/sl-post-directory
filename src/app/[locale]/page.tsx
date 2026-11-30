@@ -1,9 +1,18 @@
 import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
 import HomeHero from "@/components/directory/HomeHero";
-import HomeBottomSection, { type DivisionLink } from "@/components/directory/HomeBottomSection";
+import HomeBottomSection, {
+    type DivisionLink,
+    type HomeNewsItem,
+} from "@/components/directory/HomeBottomSection";
+import NewsTickerBar from "@/components/news/NewsTickerBar";
 import BlogCard from "@/components/BlogCard";
-import { extractSourceDomain, getFeaturedAlert, getLatestPosts, resolveLocalizedBlogPost } from "@/lib/blog";
+import {
+    extractSourceDomain,
+    getActiveBreakingAlerts,
+    getLatestPosts,
+    resolveLocalizedBlogPost,
+} from "@/lib/blog";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { loadLocalOffices } from "@/lib/local-sqlite";
 import { safeJsonLd } from "@/lib/security";
@@ -13,6 +22,7 @@ import {
     getDefaultOpenGraphImages,
     getOgLocale,
     getSiteUrl,
+    normalizePostalCode,
     slugifyDivision,
 } from "@/lib/site";
 
@@ -34,17 +44,32 @@ export async function generateMetadata({
     };
 }
 
-function dedupeDivisionLinks(names: string[]): DivisionLink[] {
-    const seen = new Set<string>();
-    const list: DivisionLink[] = [];
-    for (const raw of names) {
-        const name = raw.trim();
+interface RawDivisionInfo {
+    name: string;
+    count?: number;
+    prefix?: string;
+}
+
+function buildDivisionLinks(items: RawDivisionInfo[]): DivisionLink[] {
+    const map = new Map<string, DivisionLink>();
+    for (const item of items) {
+        const name = item.name.trim();
         const slug = slugifyDivision(name);
-        if (!name || !slug || seen.has(slug)) continue;
-        seen.add(slug);
-        list.push({ name, slug });
+        if (!name || !slug) continue;
+        const existing = map.get(slug);
+        if (existing) {
+            existing.count = (existing.count ?? 0) + (item.count ?? 0) || existing.count;
+            if (!existing.prefix && item.prefix) existing.prefix = item.prefix;
+        } else {
+            map.set(slug, {
+                name,
+                slug,
+                count: item.count,
+                prefix: item.prefix,
+            });
+        }
     }
-    return list.sort((a, b) => a.name.localeCompare(b.name));
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function getHomeDirectoryStats(): Promise<{
@@ -53,12 +78,23 @@ async function getHomeDirectoryStats(): Promise<{
 }> {
     const fallbackFromLocal = () => {
         const local = loadLocalOffices();
-        const divNames = local
-            .map((o) => o.fields.find((f) => f.name === "Division")?.value || "")
-            .filter(Boolean);
+        const counts = new Map<string, { name: string; count: number; prefix?: string }>();
+        for (const o of local) {
+            const divName = o.fields.find((f) => f.name === "Division")?.value?.trim();
+            if (!divName) continue;
+            const code = normalizePostalCode(o.postalCode);
+            const prefix = /^\d{5}$/.test(code) ? code.slice(0, 2) : undefined;
+            const existing = counts.get(divName);
+            if (existing) {
+                existing.count += 1;
+                if (!existing.prefix && prefix) existing.prefix = prefix;
+            } else {
+                counts.set(divName, { name: divName, count: 1, prefix });
+            }
+        }
         return {
             totalOffices: local.length || 4036,
-            divisions: dedupeDivisionLinks(divNames),
+            divisions: buildDivisionLinks(Array.from(counts.values())),
         };
     };
 
@@ -66,15 +102,20 @@ async function getHomeDirectoryStats(): Promise<{
         return fallbackFromLocal();
     }
     try {
-        const [count, divRows] = await Promise.all([
+        const [count, divGroups] = await Promise.all([
             prisma.postOffice.count(),
-            prisma.postOfficeField.findMany({
+            prisma.postOfficeField.groupBy({
+                by: ["value"],
                 where: { name: "Division" },
-                distinct: ["value"],
-                select: { value: true },
+                _count: { value: true },
             }),
         ]);
-        const divisions = dedupeDivisionLinks(divRows.map((d) => d.value));
+        const divisions = buildDivisionLinks(
+            divGroups.map((d) => ({
+                name: d.value,
+                count: d._count.value,
+            }))
+        );
         if (count > 0 && divisions.length > 0) {
             return { totalOffices: count, divisions };
         }
@@ -91,19 +132,33 @@ export default async function Home({
 }) {
     const { locale } = await params;
     setRequestLocale(locale);
-    const [posts, featuredAlert, { totalOffices, divisions }] = await Promise.all([
-        getLatestPosts(3),
-        getFeaturedAlert(),
+    const [posts, breakingAlerts, { totalOffices, divisions }] = await Promise.all([
+        getLatestPosts(6),
+        getActiveBreakingAlerts(4),
         getHomeDirectoryStats(),
     ]);
 
-    const localizedAlert = featuredAlert
-        ? {
-              slug: featuredAlert.slug,
-              title: resolveLocalizedBlogPost(featuredAlert, locale).title,
-              excerpt: resolveLocalizedBlogPost(featuredAlert, locale).excerpt,
-          }
-        : null;
+    const serializePost = (post: (typeof posts)[number]): HomeNewsItem => {
+        const localized = resolveLocalizedBlogPost(post, locale);
+        return {
+            slug: post.slug,
+            title: localized.title,
+            excerpt: localized.excerpt,
+            date: post.date.toISOString(),
+            readingTime: localized.readingTime,
+            tags: post.tags,
+            category: post.category || "GUIDE",
+            coverImage: post.coverImage ?? null,
+            featured: Boolean(post.featured),
+            sourceDomain: extractSourceDomain(post.sourceUrl),
+            availableLocales: localized.availableLocales,
+            breakingUntil: post.breakingUntil ? post.breakingUntil.toISOString() : null,
+        };
+    };
+
+    const serializedLatest = posts.map(serializePost);
+    const serializedBreaking = breakingAlerts.map(serializePost);
+    const mobileGuidePosts = serializedLatest.slice(0, 3);
 
     const siteUrl = getSiteUrl();
     const jsonLd = {
@@ -124,31 +179,33 @@ export default async function Home({
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
             />
+            <NewsTickerBar variant="home-breaking" items={serializedBreaking} />
             <div suppressHydrationWarning className="w-full bg-background relative z-20">
-                <HomeHero total={totalOffices} featuredAlert={localizedAlert} />
+                <HomeHero total={totalOffices} divisionCount={divisions.length || 26} />
             </div>
 
-            <HomeBottomSection divisions={divisions}>
+            <HomeBottomSection
+                divisions={divisions}
+                breakingAlerts={serializedBreaking}
+                latestPosts={serializedLatest}
+            >
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {posts.map((post) => {
-                        const localized = resolveLocalizedBlogPost(post, locale);
-                        return (
-                            <BlogCard
-                                key={post.slug}
-                                slug={post.slug}
-                                title={localized.title}
-                                excerpt={localized.excerpt}
-                                date={post.date}
-                                readingTime={localized.readingTime}
-                                tags={post.tags}
-                                category={post.category || "GUIDE"}
-                                coverImage={post.coverImage}
-                                featured={Boolean(post.featured)}
-                                sourceDomain={extractSourceDomain(post.sourceUrl)}
-                                availableLocales={localized.availableLocales}
-                            />
-                        );
-                    })}
+                    {mobileGuidePosts.map((post) => (
+                        <BlogCard
+                            key={post.slug}
+                            slug={post.slug}
+                            title={post.title}
+                            excerpt={post.excerpt}
+                            date={post.date}
+                            readingTime={post.readingTime}
+                            tags={post.tags}
+                            category={post.category}
+                            coverImage={post.coverImage}
+                            featured={post.featured}
+                            sourceDomain={post.sourceDomain}
+                            availableLocales={post.availableLocales}
+                        />
+                    ))}
                 </div>
             </HomeBottomSection>
         </div>

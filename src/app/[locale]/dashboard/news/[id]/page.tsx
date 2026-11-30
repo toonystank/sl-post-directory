@@ -52,6 +52,7 @@ export default async function EditNewsDispatchPage({
                 coverImage: post.coverImage,
                 coverCaption: post.coverCaption || "",
                 featured: post.featured,
+                breakingUntil: post.breakingUntil ? post.breakingUntil.toISOString() : null,
                 sourceUrl: post.sourceUrl || "",
                 author: post.author,
             }}

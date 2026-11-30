@@ -69,6 +69,7 @@ test("escapeXml and buildRssXml produce valid escaped RSS 2.0 XML", () => {
             coverImage: null,
             coverCaption: null,
             featured: true,
+            breakingUntil: null,
             sourceUrl: "https://slpost.gov.lk",
             createdAt: now,
             updatedAt: now,

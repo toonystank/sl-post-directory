@@ -994,3 +994,57 @@
     opacity: 0 !important;
   }
 }
+
+/* ---------- Live News & Breaking Ticker Marquee ---------- */
+@keyframes news-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.news-ticker-viewport {
+  overflow: hidden;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.news-ticker-track {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  animation: news-marquee 34s linear infinite;
+  will-change: transform;
+}
+
+.news-ticker-track-fast {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  animation: news-marquee 24s linear infinite;
+  will-change: transform;
+}
+
+.news-ticker-viewport:hover .news-ticker-track,
+.news-ticker-viewport:focus-within .news-ticker-track,
+.news-ticker-viewport:hover .news-ticker-track-fast,
+.news-ticker-viewport:focus-within .news-ticker-track-fast {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .news-ticker-viewport {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .news-ticker-viewport::-webkit-scrollbar {
+    display: none;
+  }
+  .news-ticker-track,
+  .news-ticker-track-fast {
+    animation: none;
+  }
+}
