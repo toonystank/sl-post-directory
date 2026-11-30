@@ -4,21 +4,24 @@ import { cache } from "react";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { sanitizeRichHtml } from "@/lib/sanitize-html";
 import type { BlogPost } from "@prisma/client";
+import {
+    BLOG_CATEGORIES,
+    MOBILE_BREAKING_DEFAULT_HOURS,
+    isBreakingAlertActive,
+    normalizeBlogCategory,
+    type BlogCategory,
+} from "@/lib/blog-shared";
 
 // Keep this type for backward compatibility where needed, 
 // though we now use Prisma's BlogPost type natively
 export type { BlogPost };
-
-export const BLOG_CATEGORIES = ["NEWS", "ALERT", "TARIFF", "GUIDE"] as const;
-export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
-
-export function normalizeBlogCategory(raw?: string | null): BlogCategory {
-    const upper = String(raw || "").trim().toUpperCase();
-    if (upper === "NEWS" || upper === "ALERT" || upper === "TARIFF" || upper === "GUIDE") {
-        return upper;
-    }
-    return "GUIDE";
-}
+export {
+    BLOG_CATEGORIES,
+    MOBILE_BREAKING_DEFAULT_HOURS,
+    isBreakingAlertActive,
+    normalizeBlogCategory,
+    type BlogCategory,
+};
 
 const CONTENT_DIR = path.join(process.cwd(), "src", "content", "blog");
 
@@ -118,6 +121,7 @@ export interface FrontmatterData {
     coverImage?: string;
     coverCaption?: string;
     featured?: string;
+    breakingUntil?: string;
     sourceUrl?: string;
     [key: string]: string | string[] | undefined;
 }
@@ -214,6 +218,15 @@ function getLocalMarkdownPosts(): BlogPost[] {
                 ? data.tags.map(String).filter(Boolean)
                 : [];
 
+            const breakingUntilRaw =
+                typeof data.breakingUntil === "string" && data.breakingUntil
+                    ? new Date(data.breakingUntil)
+                    : null;
+            const breakingUntil =
+                breakingUntilRaw && !Number.isNaN(breakingUntilRaw.getTime())
+                    ? breakingUntilRaw
+                    : null;
+
             return {
                 id: `local-${slug}`,
                 slug,
@@ -235,6 +248,7 @@ function getLocalMarkdownPosts(): BlogPost[] {
                 coverImage: typeof data.coverImage === "string" && data.coverImage ? data.coverImage : null,
                 coverCaption: typeof data.coverCaption === "string" && data.coverCaption ? data.coverCaption : null,
                 featured: String(data.featured || "").toLowerCase() === "true",
+                breakingUntil,
                 sourceUrl: typeof data.sourceUrl === "string" && data.sourceUrl ? data.sourceUrl : null,
                 createdAt: validDate,
                 updatedAt: validDate,
@@ -298,21 +312,35 @@ export async function getLatestPosts(count: number): Promise<BlogPost[]> {
     }
 }
 
-export async function getFeaturedAlert(): Promise<BlogPost | null> {
+export async function getActiveBreakingAlerts(limit = 5): Promise<BlogPost[]> {
+    const now = new Date();
     const localFallback = () =>
-        getLocalMarkdownPosts().find((post) => post.published && post.featured && post.category === "ALERT") ?? null;
+        getLocalMarkdownPosts()
+            .filter((post) => isBreakingAlertActive(post, { now }))
+            .slice(0, limit);
 
     if (!hasDatabaseUrl) {
         return localFallback();
     }
 
     try {
-        const alert = await prisma.blogPost.findFirst({
-            where: { published: true, featured: true, category: "ALERT" },
+        const alerts = await prisma.blogPost.findMany({
+            where: {
+                published: true,
+                featured: true,
+                category: "ALERT",
+                OR: [{ breakingUntil: null }, { breakingUntil: { gt: now } }],
+            },
             orderBy: { date: "desc" },
+            take: limit,
         });
-        return alert ?? localFallback();
+        return alerts.length > 0 ? alerts : localFallback();
     } catch {
         return localFallback();
     }
+}
+
+export async function getFeaturedAlert(): Promise<BlogPost | null> {
+    const alerts = await getActiveBreakingAlerts(1);
+    return alerts[0] ?? null;
 }

@@ -124,13 +124,13 @@ model SiteSettings {
 }
 
 model BlogPost {
-  id            String   @id @default(cuid())
-  slug          String   @unique
+  id            String    @id @default(cuid())
+  slug          String    @unique
   title         String
   excerpt       String
-  date          DateTime @default(now())
+  date          DateTime  @default(now())
   author        String
-  tags          String[] @default([])
+  tags          String[]  @default([])
   contentHtml   String
   titleSi       String?
   excerptSi     String?
@@ -138,15 +138,16 @@ model BlogPost {
   titleTa       String?
   excerptTa     String?
   contentHtmlTa String?
-  readingTime   Int      @default(1)
-  published     Boolean  @default(true)
-  category      String   @default("GUIDE") // NEWS, ALERT, TARIFF, GUIDE
+  readingTime   Int       @default(1)
+  published     Boolean   @default(true)
+  category      String    @default("GUIDE") // NEWS, ALERT, TARIFF, GUIDE
   coverImage    String?
   coverCaption  String?
-  featured      Boolean  @default(false)
+  featured      Boolean   @default(false)
+  breakingUntil DateTime?
   sourceUrl     String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([published, category, date])
 }

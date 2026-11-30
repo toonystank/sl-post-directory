@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getTranslations, setRequestLocale } from "next-intl/server";
+import { setRequestLocale } from "next-intl/server";
 import { extractSourceDomain, getAllPosts, resolveLocalizedBlogPost } from "@/lib/blog";
 import { getUpcomingPostalHoliday } from "@/lib/holidays";
 import { getLocalizedPageMetadata } from "@/lib/seo-office";
@@ -41,10 +41,7 @@ export default async function BlogPage({
 }) {
     const { locale } = await params;
     setRequestLocale(locale);
-    const [posts, t] = await Promise.all([
-        getAllPosts(),
-        getTranslations("Blog"),
-    ]);
+    const posts = await getAllPosts();
     const holidayStatus = getUpcomingPostalHoliday(locale);
 
     const serializedPosts = posts.map((post) => {
@@ -59,20 +56,13 @@ export default async function BlogPage({
             category: post.category || "GUIDE",
             coverImage: post.coverImage ?? null,
             featured: Boolean(post.featured),
+            author: post.author,
+            sourceUrl: post.sourceUrl ?? null,
             sourceDomain: extractSourceDomain(post.sourceUrl),
             availableLocales: localized.availableLocales,
+            breakingUntil: post.breakingUntil ? post.breakingUntil.toISOString() : null,
         };
     });
 
-    return (
-        <div className="container mx-auto px-4 py-6 md:py-12 min-h-[calc(100vh-4rem)]">
-            <header className="mb-6 md:mb-10">
-                <p className="label-mono mb-2">{t("kicker")}</p>
-                <h1 className="display text-3xl md:text-5xl">{t("title")}</h1>
-                <p className="text-muted-foreground mt-2 max-w-2xl">{t("lede")}</p>
-            </header>
-
-            <NewsFeedClient posts={serializedPosts} holidayStatus={holidayStatus} />
-        </div>
-    );
+    return <NewsFeedClient posts={serializedPosts} holidayStatus={holidayStatus} />;
 }

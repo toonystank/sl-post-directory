@@ -46,6 +46,7 @@ export interface NewsPostDraftData {
     coverImage: string | null;
     coverCaption: string;
     featured: boolean;
+    breakingUntil?: string | null;
     sourceUrl: string;
     author: string;
 }
@@ -119,6 +120,14 @@ function slugifyTitle(text: string): string {
         .replace(/(^-|-$)+/g, "");
 }
 
+function toLocalDatetimeInputValue(isoOrDate?: string | null): string {
+    if (!isoOrDate) return "";
+    const d = new Date(isoOrDate);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function NewsStudioEditor({
     initialPost,
     defaultAuthor,
@@ -156,6 +165,9 @@ export default function NewsStudioEditor({
     const [coverImage, setCoverImage] = React.useState<string | null>(initialPost?.coverImage ?? null);
     const [coverCaption, setCoverCaption] = React.useState(initialPost?.coverCaption || "");
     const [featured, setFeatured] = React.useState(initialPost?.featured ?? false);
+    const [breakingUntilLocal, setBreakingUntilLocal] = React.useState(() =>
+        toLocalDatetimeInputValue(initialPost?.breakingUntil)
+    );
     const [sourceUrl, setSourceUrl] = React.useState(initialPost?.sourceUrl || "");
     const [author, setAuthor] = React.useState(initialPost?.author || defaultAuthor);
 
@@ -210,6 +222,7 @@ export default function NewsStudioEditor({
                     coverImage,
                     coverCaption,
                     featured,
+                    breakingUntil: breakingUntilLocal ? new Date(breakingUntilLocal).toISOString() : null,
                     sourceUrl,
                     author,
                     savedAt: new Date().toISOString(),
@@ -241,6 +254,7 @@ export default function NewsStudioEditor({
         coverImage,
         coverCaption,
         featured,
+        breakingUntilLocal,
         sourceUrl,
         author,
     ]);
@@ -279,6 +293,7 @@ export default function NewsStudioEditor({
         setCoverImage(restorableDraft.coverImage ?? null);
         setCoverCaption(restorableDraft.coverCaption || "");
         setFeatured(restorableDraft.featured ?? false);
+        setBreakingUntilLocal(toLocalDatetimeInputValue(restorableDraft.breakingUntil));
         setSourceUrl(restorableDraft.sourceUrl || "");
         if (restorableDraft.author) setAuthor(restorableDraft.author);
         setRestorableDraft(null);
@@ -353,6 +368,7 @@ export default function NewsStudioEditor({
                 coverImage,
                 coverCaption: coverCaption.trim() || null,
                 featured,
+                breakingUntil: breakingUntilLocal ? new Date(breakingUntilLocal).toISOString() : null,
                 sourceUrl: sourceUrl.trim() || null,
                 author: author.trim() || defaultAuthor,
             };
@@ -799,6 +815,52 @@ export default function NewsStudioEditor({
                             {published ? "LIVE" : "DRAFT"}
                         </button>
                     </div>
+
+                    {category === "ALERT" && (
+                        <div className="rounded-md border border-border bg-muted/30 p-3 space-y-2.5">
+                            <div>
+                                <label className="label-mono block" htmlFor="settings-breaking-until">
+                                    Breaking Alert Expiry (Optional)
+                                </label>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Controls how long this featured alert shows on the homepage breaking ticker. On mobile, alerts without an expiry auto-hide after 48h.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                                {[
+                                    { label: "24h", hours: 24 },
+                                    { label: "48h", hours: 48 },
+                                    { label: "7d", hours: 24 * 7 },
+                                ].map((preset) => (
+                                    <button
+                                        key={preset.label}
+                                        type="button"
+                                        onClick={() => {
+                                            const target = new Date(Date.now() + preset.hours * 60 * 60 * 1000);
+                                            setBreakingUntilLocal(toLocalDatetimeInputValue(target.toISOString()));
+                                        }}
+                                        className="tap rounded-md border border-foreground/40 bg-card px-2.5 py-1 font-mono text-xs font-bold hover:border-foreground"
+                                    >
+                                        +{preset.label}
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    onClick={() => setBreakingUntilLocal("")}
+                                    className="tap rounded-md border border-border bg-background px-2.5 py-1 font-mono text-xs font-semibold text-muted-foreground hover:text-foreground"
+                                >
+                                    No expiry
+                                </button>
+                            </div>
+                            <Input
+                                id="settings-breaking-until"
+                                type="datetime-local"
+                                value={breakingUntilLocal}
+                                onChange={(e) => setBreakingUntilLocal(e.target.value)}
+                                className="h-11 font-mono text-sm bg-background"
+                            />
+                        </div>
+                    )}
 
                     <div>
                         <label className="label-mono block mb-1.5" htmlFor="settings-slug">
