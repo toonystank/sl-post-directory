@@ -26,6 +26,7 @@ import {
     signUpstreamSessionCookie,
 } from "./tracking/session-token";
 import { validateOcrImageMagicBytes } from "@/app/api/ocr/extract/route";
+import { generateSlug } from "./utils";
 
 test("2FA TOTP secrets encrypt with AES-256-GCM, reject tampering, and support legacy plaintext", () => {
     const master = "unit-test-master-secret-32-chars-min";
@@ -252,4 +253,43 @@ test("Service Worker excludes sensitive authenticated routes and private respons
 test("Blog post slug lookup filters published posts only", () => {
     const blogSrc = fs.readFileSync(path.join(process.cwd(), "src", "lib", "blog.ts"), "utf8");
     assert.match(blogSrc, /where:\s*\{\s*slug,\s*published:\s*true\s*\}/);
+});
+
+test("next.config.ts narrows frame-ancestors and configures Content-Security-Policy-Report-Only safely", () => {
+    const configSrc = fs.readFileSync(path.join(process.cwd(), "next.config.ts"), "utf8");
+
+    const cspMatch = configSrc.match(/key:\s*"Content-Security-Policy",\s*value:\s*"([^"]+)"/);
+    assert.ok(cspMatch, "Enforced Content-Security-Policy header must exist");
+    const enforcedCsp = cspMatch[1];
+
+    assert.equal(enforcedCsp.includes("https://*.google.com"), false);
+    assert.equal(enforcedCsp.includes("frame-ancestors 'self' https://aistudio.google.com;"), true);
+    assert.equal(enforcedCsp.includes("base-uri 'self'"), true);
+    assert.equal(enforcedCsp.includes("object-src 'none'"), true);
+    assert.equal(enforcedCsp.includes("form-action 'self'"), true);
+
+    assert.equal(configSrc.includes('key: "Content-Security-Policy-Report-Only"'), true);
+    const reportOnlyMatch = configSrc.match(/const reportOnlyCsp\s*=\s*\[([\s\S]*?)\]\.join\("; "\)/);
+    assert.ok(reportOnlyMatch, "reportOnlyCsp directive list must exist");
+    const reportOnlyBlock = reportOnlyMatch[1];
+
+    assert.equal(reportOnlyBlock.includes("default-src 'self'"), true);
+    assert.equal(reportOnlyBlock.includes("script-src "), true);
+    assert.equal(reportOnlyBlock.includes("frame-ancestors"), false);
+    assert.equal(reportOnlyBlock.includes("upgrade-insecure-requests"), false);
+});
+
+test("generateSlug uses Web Crypto randomness without Math.random or node:crypto", () => {
+    const utilsSrc = fs.readFileSync(path.join(process.cwd(), "src", "lib", "utils.ts"), "utf8");
+    assert.equal(utilsSrc.includes("Math.random"), false);
+    assert.equal(utilsSrc.includes("node:crypto"), false);
+
+    const s1 = generateSlug("Colombo GPO!");
+    const s2 = generateSlug("Colombo GPO!");
+    assert.match(s1, /^colombo-gpo-[0-9a-f]{6}$/);
+    assert.match(s2, /^colombo-gpo-[0-9a-f]{6}$/);
+    assert.notEqual(s1, s2);
+
+    const fallbackSlug = generateSlug("!!!");
+    assert.match(fallbackSlug, /^office-[0-9a-f]{6}$/);
 });

@@ -6,8 +6,13 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function generateSlug(name: string): string {
-  // Use crypto.randomBytes or a simpler pseudo-random hex string for better performance and uniqueness
-  const randomStr = Math.random().toString(36).substring(2, 6);
-  return `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${randomStr}`;
+  const bytes = new Uint8Array(3);
+  globalThis.crypto.getRandomValues(bytes);
+  const randomStr = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const base = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "office";
+  return `${base}-${randomStr}`;
 }
 

@@ -3,6 +3,21 @@ import createNextIntlPlugin from "next-intl/plugin";
 
 const withNextIntl = createNextIntlPlugin();
 
+const reportOnlyCsp = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://www.googletagmanager.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://*.googleadservices.com https://*.adtrafficquality.google https://cdn.jsdelivr.net https://fastly.jsdelivr.net",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self' https://upload.uploadcare.com https://challenges.cloudflare.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://pagead2.googlesyndication.com https://*.googlesyndication.com https://*.doubleclick.net https://*.googleadservices.com https://*.adtrafficquality.google https://cdn.jsdelivr.net https://fastly.jsdelivr.net",
+    "frame-src 'self' https://challenges.cloudflare.com https://googleads.g.doubleclick.net https://*.googlesyndication.com https://*.doubleclick.net https://*.google.com https://*.adtrafficquality.google",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+].join("; ");
+
 const securityHeaders = [
     {
         key: "X-Content-Type-Options",
@@ -26,7 +41,11 @@ const securityHeaders = [
     },
     {
         key: "Content-Security-Policy",
-        value: "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self' https://aistudio.google.com https://*.google.com;",
+        value: "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self' https://aistudio.google.com;",
+    },
+    {
+        key: "Content-Security-Policy-Report-Only",
+        value: reportOnlyCsp,
     },
 ];
 
