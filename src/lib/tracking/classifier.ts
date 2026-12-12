@@ -15,20 +15,35 @@ export const UPU_BARCODE_REGEX = /^[A-Z]{2}\d{9}[A-Z]{2}$/;
 export const VALID_BARCODE_REGEX = /^(?=.*\d{5,})[A-Z0-9]{8,20}$/;
 
 /**
+ * Outbound Sri Lanka UPU S10 international prefixes tracked on Global Track & Trace
+ * (globaltracktrace.ptc.post):
+ * - E[A-Z]: EMS Speed Post International (EE, EA, EM, etc.)
+ * - L[A-Z]: Tracked Packet / U-Packet / Prime Tracked (LA, LP, LX, LE, etc.)
+ * - CP: International Postal Parcel (Air / Sea Parcel)
+ * - VV: Insured International Mail
+ */
+export const OUTBOUND_UPU_PREFIX_REGEX = /^(?:E[A-Z]|L[A-Z]|CP|VV)$/;
+
+/**
  * Known Sri Lanka Post service prefixes for friendly display labels.
  */
 export const PREFIX_DESCRIPTIONS: Record<string, string> = {
     BD: "COD (Cash on Delivery)",
-    NA: "SLP Courier",
+    NA: "COD / SLP Courier",
     BF: "SLP Courier",
-    RA: "Registered Post / COD",
-    RR: "Registered Post",
-    RB: "Registered Post",
-    BG: "COD / Domestic Parcel",
-    EE: "EMS Speed Post",
-    CP: "Postal Parcel",
-    VV: "Insured Mail",
-    LP: "U-Packet / Tracked Packet",
+    RA: "COD / SLP Courier",
+    RR: "Registered Post (Not tracked online)",
+    RB: "Registered Post (Not tracked online)",
+    BG: "COD / SLP Courier",
+    EE: "EMS Speed Post (UPU)",
+    EA: "EMS Speed Post (UPU)",
+    EM: "EMS Speed Post (UPU)",
+    CP: "Postal Parcel (UPU)",
+    VV: "Insured Mail (UPU)",
+    LA: "Tracked Packet (UPU)",
+    LE: "Tracked Letter / Packet (UPU)",
+    LP: "U-Packet / Tracked Packet (UPU)",
+    LX: "Tracked Packet (UPU)",
     UF: "Untracked / Foreign Packet",
 };
 
@@ -62,13 +77,23 @@ export function parseBarcodes(raw: string): string[] {
 }
 
 /**
+ * Returns true if a normalized UPU S10 barcode ending in LK uses a dedicated
+ * outbound international UPU prefix (EMS, Tracked Packet/U-Packet, Air/Sea Parcel, Insured).
+ */
+export function isOutboundUpuBarcode(rawBarcode: string): boolean {
+    const b = rawBarcode.trim().toUpperCase();
+    return UPU_BARCODE_REGEX.test(b) && b.endsWith("LK") && OUTBOUND_UPU_PREFIX_REGEX.test(b.slice(0, 2));
+}
+
+/**
  * Classify a single normalized barcode into its routing category.
  *
- * Policy ("COD first, then SLP Courier"):
- * - BD*       -> Exclusively COD (never prompts SLP CAPTCHA)
- * - NA*, BF*  -> SLP-likely (still checked against COD first, pre-loads CAPTCHA)
- * - *<non-LK> -> International / UPU Global Track & Trace
- * - Everything else (RA, BG, RR, EE, CP, etc.) -> COD first, then SLP fallback
+ * Policy ("COD first, then SLP Courier, plus built-in UPU Global Track & Trace"):
+ * - BD*                             -> Exclusively COD (never prompts SLP CAPTCHA)
+ * - *<non-LK> (13-char UPU)         -> International / UPU Global Track & Trace
+ * - E*, L*, CP, VV ...LK (13-char)  -> Outbound International / UPU Global Track & Trace
+ * - NA*, BF*                        -> SLP-likely (still checked against COD first, pre-loads CAPTCHA)
+ * - Everything else (RA, BG, RR...) -> COD first, then SLP fallback (with UPU Global option)
  */
 export function classifyBarcode(rawBarcode: string): BarcodeClassification {
     const b = rawBarcode.trim().toUpperCase();
@@ -77,7 +102,7 @@ export function classifyBarcode(rawBarcode: string): BarcodeClassification {
         return "cod_only";
     }
 
-    if (UPU_BARCODE_REGEX.test(b) && !b.endsWith("LK")) {
+    if (UPU_BARCODE_REGEX.test(b) && (!b.endsWith("LK") || OUTBOUND_UPU_PREFIX_REGEX.test(b.slice(0, 2)))) {
         return "international";
     }
 
@@ -106,7 +131,77 @@ export function getBarcodePrefixLabel(barcode: string): string {
     if (UPU_BARCODE_REGEX.test(b) && !b.endsWith("LK")) {
         return `International (${b.slice(-2)})`;
     }
-    return PREFIX_DESCRIPTIONS[prefix] ?? "Sri Lanka Post";
+    if (PREFIX_DESCRIPTIONS[prefix]) {
+        return PREFIX_DESCRIPTIONS[prefix];
+    }
+    if (isOutboundUpuBarcode(b)) {
+        if (prefix.startsWith("E")) return "EMS Speed Post (UPU)";
+        if (prefix.startsWith("L")) return "Tracked Packet (UPU)";
+        return "International Mail (UPU)";
+    }
+    return "COD / SLP Courier (Auto)";
+}
+
+export interface LiveAutoDetectSummary {
+    pill: string;
+    tone: "idle" | "cod" | "slp" | "intl" | "batch";
+    hint: string;
+}
+
+/**
+ * Computes a concise live badge + routing hint for the Track input bar as the user types.
+ */
+export function getLiveAutoDetectSummary(
+    barcodes: string[],
+    rawInput: string
+): LiveAutoDetectSummary {
+    if (barcodes.length === 0) {
+        return {
+            pill: "AUTO",
+            tone: "idle",
+            hint: rawInput.trim()
+                ? "Keep typing a valid 8–20 character barcode..."
+                : "Auto-detects COD, SLP Courier & UPU Global barcodes",
+        };
+    }
+
+    if (barcodes.length > 1) {
+        return {
+            pill: `${barcodes.length} CODES`,
+            tone: "batch",
+            hint: "Batch ready · auto-routing COD, SLP & UPU Global",
+        };
+    }
+
+    const code = barcodes[0];
+    const cls = classifyBarcode(code);
+
+    if (cls === "cod_only") {
+        return {
+            pill: "COD",
+            tone: "cod",
+            hint: "BD code → Instant COD lookup (never SLP)",
+        };
+    }
+
+    if (cls === "international") {
+        const suffix = getBarcodeCountrySuffix(code) || "INTL";
+        return {
+            pill: `UPU ${suffix}`,
+            tone: "intl",
+            hint:
+                suffix === "LK"
+                    ? `${code.slice(0, 2)} outbound UPU code → Built-in Global Track & Trace`
+                    : "International UPU code → Built-in Global Track & Trace",
+        };
+    }
+
+    const prefix = code.slice(0, 2);
+    return {
+        pill: "COD→SLP",
+        tone: "slp",
+        hint: `${prefix} detected → Checks COD first, then SLP Courier`,
+    };
 }
 
 /**

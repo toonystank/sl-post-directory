@@ -3,7 +3,7 @@ import { getAllPosts } from "@/lib/blog";
 import { buildRssXml } from "@/lib/rss";
 import { getSiteUrl } from "@/lib/site";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export async function GET() {
     const posts = await getAllPosts();
@@ -13,7 +13,7 @@ export async function GET() {
         status: 200,
         headers: {
             "Content-Type": "application/rss+xml; charset=utf-8",
-            "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+            "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=604800",
         },
     });
 }

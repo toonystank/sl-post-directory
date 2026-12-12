@@ -17,7 +17,7 @@ import {
 } from "@/lib/site";
 import { ArrowRight, MapPin } from "lucide-react";
 
-export const revalidate = 86400;
+export const revalidate = 2592000;
 export const dynamicParams = true;
 
 export function generateStaticParams({

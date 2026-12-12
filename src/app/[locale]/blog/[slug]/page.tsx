@@ -2,7 +2,14 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { getPostBySlug, resolveLocalizedBlogPost } from "@/lib/blog";
+import {
+    extractSourceDomain,
+    getAllPosts,
+    getPostBySlug,
+    resolveLocalizedBlogPost,
+    selectRelatedPosts,
+} from "@/lib/blog";
+import BlogCard from "@/components/BlogCard";
 import { sanitizeRichHtml } from "@/lib/sanitize-html";
 import { isSafeExternalHttpUrl, safeJsonLd } from "@/lib/security";
 import { getVariablesMap, replacePlaceholders } from "@/lib/variables";
@@ -18,7 +25,7 @@ import { Link } from "@/navigation";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export const revalidate = 3600;
+export const revalidate = 604800;
 export const dynamicParams = true;
 
 export function generateStaticParams() {
@@ -71,8 +78,9 @@ export default async function BlogArticlePage({
 }) {
     const { locale, slug } = await params;
     setRequestLocale(locale);
-    const [post, t, variables] = await Promise.all([
+    const [post, allPosts, t, variables] = await Promise.all([
         getPostBySlug(slug),
+        getAllPosts(),
         getTranslations("Blog"),
         getVariablesMap(),
     ]);
@@ -80,6 +88,8 @@ export default async function BlogArticlePage({
     if (!post) {
         notFound();
     }
+
+    const related = selectRelatedPosts(allPosts, post, 3);
 
     const localized = resolveLocalizedBlogPost(post, locale);
     const htmlContent = sanitizeRichHtml(replacePlaceholders(localized.contentHtml, variables));
@@ -239,6 +249,35 @@ export default async function BlogArticlePage({
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
                 </div>
+            )}
+
+            {related.length > 0 && (
+                <section className="mt-12 pt-8 border-t-2 border-foreground/20">
+                    <h2 className="font-heading text-2xl font-extrabold [font-stretch:82%] mb-5">
+                        {t("relatedGuides")}
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        {related.map((relPost) => {
+                            const relLoc = resolveLocalizedBlogPost(relPost, locale);
+                            return (
+                                <BlogCard
+                                    key={relPost.slug}
+                                    slug={relPost.slug}
+                                    title={relLoc.title}
+                                    excerpt={relLoc.excerpt}
+                                    date={relPost.date}
+                                    readingTime={relLoc.readingTime}
+                                    tags={relPost.tags}
+                                    category={relPost.category}
+                                    coverImage={relPost.coverImage}
+                                    featured={relPost.featured}
+                                    sourceDomain={extractSourceDomain(relPost.sourceUrl)}
+                                    availableLocales={relLoc.availableLocales}
+                                />
+                            );
+                        })}
+                    </div>
+                </section>
             )}
 
             <div className="mt-12 pt-4">

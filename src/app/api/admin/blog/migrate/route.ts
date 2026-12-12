@@ -4,7 +4,7 @@ import { verifySameOrigin } from "@/lib/csrf";
 import { prisma } from "@/lib/prisma";
 import fs from "fs";
 import path from "path";
-import { parseFrontmatter, markdownToHtml, calculateReadingTime } from "@/lib/blog";
+import { parseFrontmatter, markdownToHtml, calculateReadingTime, normalizeBlogCategory } from "@/lib/blog";
 import { sanitizeRichHtml } from "@/lib/sanitize-html";
 
 export async function POST(req: Request) {
@@ -48,7 +48,12 @@ export async function POST(req: Request) {
                         tags: Array.isArray(data.tags) ? data.tags : [],
                         contentHtml: htmlContent,
                         readingTime: calculateReadingTime(content),
-                        published: true
+                        published: String(data.published ?? "true").trim().toLowerCase() !== "false",
+                        category: normalizeBlogCategory(typeof data.category === "string" ? data.category : undefined),
+                        featured: String(data.featured || "").toLowerCase() === "true",
+                        coverImage: typeof data.coverImage === "string" && data.coverImage ? data.coverImage : null,
+                        coverCaption: typeof data.coverCaption === "string" && data.coverCaption ? data.coverCaption : null,
+                        sourceUrl: typeof data.sourceUrl === "string" && data.sourceUrl ? data.sourceUrl : null,
                     }
                 });
                 migratedCount++;

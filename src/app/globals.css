@@ -994,3 +994,29 @@
     opacity: 0 !important;
   }
 }
+
+/* Native Capacitor shell polish — keeps 1:1 mobile web visuals while removing browser feel */
+html[data-native-app="true"] {
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+html[data-native-app="true"] body {
+  overscroll-behavior: none;
+}
+html[data-native-app="true"] input,
+html[data-native-app="true"] textarea,
+html[data-native-app="true"] [contenteditable="true"],
+html[data-native-app="true"] .select-text,
+html[data-native-app="true"] .select-all,
+html[data-native-app="true"] code,
+html[data-native-app="true"] pre {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+html[data-native-app="true"] .hide-in-standalone,
+html[data-native-app="true"] #nprogress {
+  display: none !important;
+}

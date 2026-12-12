@@ -383,7 +383,8 @@
     "availableIn": "Languages",
     "ctaTitle": "Find Your Nearest Post Office",
     "ctaBody": "Use our directory to search for any post office in Sri Lanka with contact details and operating hours.",
-    "ctaButton": "Search Directory"
+    "ctaButton": "Search Directory",
+    "relatedGuides": "Related Guides & Updates"
   },
   "Privacy": {
     "kicker": "Legal & Disclosures",
@@ -517,14 +518,16 @@
     "meanwhile": "Need postage rates or a post office phone number right now?",
     "ctaRates": "Calculate Postage Rates",
     "ctaBrowse": "Browse Post Offices",
-    "liveBadge": "Live Tracking · COD & SLP Courier",
-    "liveSubtitle": "Track Sri Lanka Post COD (BD), SLP Mail Courier (NA, BF), Registered Post (RA, BG), and international articles. Checks COD database first, then SLP Courier.",
+    "liveBadge": "Live Tracking · COD, SLP & UPU Global",
+    "liveSubtitle": "Track Sri Lanka Post COD (BD, RA, NA, BG), SLP Courier (NA, BF, RA, BG — never BD), and international UPU parcels (LA, LP, EE, CP, VV & overseas codes) directly in one place.",
+    "emptyTitle": "Track Sri Lanka Post",
     "inputLabel": "Enter tracking barcode(s)",
-    "inputPlaceholder": "e.g. BD070817564LK, NA055922175LK, BF009065544LK",
+    "inputPlaceholder": "e.g. BD070817564LK, NA055922175LK, LA001271923LK",
     "trackButton": "Track Parcel",
-    "healthAllOnline": "COD (bepost.lk) & SLP Courier servers online",
-    "healthSlpDegraded": "SLP Courier server (slpmail.slpost.gov.lk) is responding slowly — COD tracking remains normal.",
+    "healthAllOnline": "COD, SLP Courier & UPU Global servers online",
+    "healthSlpDegraded": "SLP Courier server (slpmail.slpost.gov.lk) is responding slowly — COD & UPU tracking remain normal.",
     "healthCodDegraded": "COD server (bepost.lk) is responding slowly or unreachable right now.",
+    "healthUpuDegraded": "UPU Global server (globaltracktrace.ptc.post) is responding slowly — domestic tracking remains normal.",
     "healthBothDown": "Sri Lanka Post tracking servers (bepost.lk & slpmail.slpost.gov.lk) are temporarily unreachable."
   },
   "Routing": {

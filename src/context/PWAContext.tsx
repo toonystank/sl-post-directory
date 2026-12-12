@@ -59,6 +59,7 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
     const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
     const [isInstalled, setIsInstalled] = useState(false);
     const [isTWA, setIsTWA] = useState(false);
+    const [isNativeApp, setIsNativeApp] = useState(false);
     const [isIOS, setIsIOS] = useState(false);
     const [isOnline, setIsOnline] = useState(true);
     const [isBannerDismissed, setIsBannerDismissed] = useState(false);
@@ -133,21 +134,25 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
         window.addEventListener("online", onOnline);
         window.addEventListener("offline", onOffline);
 
-        // Detect standalone PWA mode AND Android Play Store TWA runtime
+        // Detect standalone PWA mode, Android Play Store TWA runtime, and Capacitor native shell
         const matchesQuery = (q: string) => window.matchMedia(q).matches;
         const checkStandalone = () =>
             isStandaloneDisplayMode(
                 matchesQuery,
                 (window.navigator as unknown as { standalone?: boolean }).standalone
             );
+        const capacitorNative = Boolean(
+            (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+        );
         const twaDetected = isTwaRuntime(document.referrer, matchesQuery);
 
+        setIsNativeApp(capacitorNative);
         setIsTWA(twaDetected);
-        setIsInstalled(twaDetected || checkStandalone());
+        setIsInstalled(capacitorNative || twaDetected || checkStandalone());
 
         const displayModeMql = window.matchMedia("(display-mode: standalone)");
         const onDisplayModeChange = (e: MediaQueryListEvent) => {
-            setIsInstalled(twaDetected || e.matches || checkStandalone());
+            setIsInstalled(capacitorNative || twaDetected || e.matches || checkStandalone());
         };
         displayModeMql.addEventListener?.("change", onDisplayModeChange);
 
@@ -182,7 +187,7 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
 
         const onBeforeInstallPrompt = (e: Event) => {
             e.preventDefault();
-            if (!twaDetected) {
+            if (!twaDetected && !capacitorNative) {
                 setDeferredPrompt(e as BeforeInstallPromptEvent);
             }
         };
@@ -237,7 +242,7 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
     }, [warmLocalAssets, refreshOfflineCount]);
 
     const triggerInstall = useCallback(async () => {
-        if (isTWA) return;
+        if (isTWA || isNativeApp) return;
         void warmLocalAssets();
 
         if (deferredPrompt) {
@@ -256,7 +261,7 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
 
         // Show step-by-step instructions modal for iOS Safari / browsers without native prompt
         setShowInstallModal(true);
-    }, [deferredPrompt, isTWA, warmLocalAssets]);
+    }, [deferredPrompt, isTWA, isNativeApp, warmLocalAssets]);
 
     const dismissBanner = useCallback(() => {
         setIsBannerDismissed(true);
@@ -287,7 +292,7 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
             value={{
                 isInstalled,
                 isTWA,
-                canNativePrompt: !isTWA && Boolean(deferredPrompt),
+                canNativePrompt: !isTWA && !isNativeApp && Boolean(deferredPrompt),
                 isIOS,
                 isOnline,
                 isBannerDismissed,

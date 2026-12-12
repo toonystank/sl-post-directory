@@ -7,7 +7,7 @@ import { countryToSlug } from "@/lib/rates-seo";
 import { classifyOfficeSitemapTier, sortOfficesForSitemap } from "@/lib/seo-office";
 import { buildLocalizedUrl, slugifyDivision } from "@/lib/site";
 
-export const revalidate = 3600;
+export const revalidate = 604800;
 
 /** Stable tariff revision timestamp so Google trusts sitemap `lastmod` values instead of ignoring constantly shifting timestamps. */
 const TARIFF_REVISION_DATE = new Date("2026-02-09T00:00:00.000Z");

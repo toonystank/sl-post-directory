@@ -4,7 +4,7 @@ import { Link } from "@/navigation";
 import { getLocalizedPageMetadata } from "@/lib/seo-office";
 import { buildLocalizedAlternates, getContactEmail } from "@/lib/site";
 
-export const revalidate = 86400;
+export const revalidate = 2592000;
 
 export async function generateMetadata({
     params,

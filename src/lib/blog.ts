@@ -124,8 +124,9 @@ export interface FrontmatterData {
 
 // Keep the old markdown function only for the migration script
 export function parseFrontmatter(fileContent: string): { data: FrontmatterData; content: string } {
-    const match = fileContent.match(/^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/);
-    if (!match) return { data: {}, content: fileContent };
+    const normalized = fileContent.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const match = normalized.match(/^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)$/);
+    if (!match) return { data: {}, content: normalized };
 
     const frontmatter = match[1];
     const content = match[2].trim();
@@ -154,41 +155,175 @@ export function parseFrontmatter(fileContent: string): { data: FrontmatterData; 
     return { data, content };
 }
 
-export function markdownToHtml(markdown: string): string {
-    let html = markdown;
-    html = html.replace(/^### (.+)$/gm, '<h3 class="text-xl font-bold mt-8 mb-3 text-foreground">$1</h3>');
-    html = html.replace(/^## (.+)$/gm, '<h2 class="text-2xl font-bold mt-10 mb-4 text-foreground">$1</h2>');
-    html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-    html = html.replace(/\*(.+?)\*/g, "<em>$1</em>");
-    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, href: string) => {
-        const trimmed = href.trim();
-        const isSafe =
-            trimmed.startsWith("/") ||
-            trimmed.startsWith("#") ||
-            /^https?:\/\//i.test(trimmed);
-        if (!isSafe) return label;
-        const safeHref = trimmed.replace(/"/g, "&quot;");
-        return `<a href="${safeHref}" class="text-primary hover:underline" target="_blank" rel="noopener noreferrer">${label}</a>`;
-    });
-    html = html.replace(/^- (.+)$/gm, '<li class="ml-4 mb-1">$1</li>');
-    html = html.replace(/(<li[^>]*>.*<\/li>\n?)+/g, (match) => `<ul class="list-disc pl-6 my-4 space-y-1 text-muted-foreground">${match}</ul>`);
-    
-    const blocks = html.split(/\n\n+/);
-    html = blocks
-        .map((block) => {
-            const trimmed = block.trim();
-            if (!trimmed) return "";
-            if (trimmed.startsWith("<h") || trimmed.startsWith("<ul") || trimmed.startsWith("<ol") || trimmed.startsWith("<li")) {
-                return trimmed;
-            }
-            return `<p class="mb-4 text-muted-foreground leading-relaxed">${trimmed}</p>`;
-        })
-        .join("\n");
+function escapeInlineHtml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
 
-    return sanitizeRichHtml(html);
+function formatInlineMarkdown(text: string): string {
+    const codeTokens: string[] = [];
+    let processed = text.replace(/`([^`]+)`/g, (_m, code: string) => {
+        const token = `@@CODE_${codeTokens.length}@@`;
+        codeTokens.push(`<code>${escapeInlineHtml(code)}</code>`);
+        return token;
+    });
+
+    processed = processed.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, href: string) => {
+        const trimmed = href.trim();
+        const isInternal =
+            (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) ||
+            trimmed.startsWith("#");
+        const isExternal = /^https?:\/\//i.test(trimmed);
+        if (!isInternal && !isExternal) return label;
+        const safeHref = trimmed.replace(/"/g, "&quot;");
+        if (isExternal) {
+            return `<a href="${safeHref}" class="text-primary" target="_blank" rel="noopener noreferrer">${label}</a>`;
+        }
+        return `<a href="${safeHref}" class="text-primary">${label}</a>`;
+    });
+
+    processed = processed.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    processed = processed.replace(/(^|[^*])\*([^*]+?)\*(?!\*)/g, "$1<em>$2</em>");
+
+    for (let i = 0; i < codeTokens.length; i++) {
+        processed = processed.replace(`@@CODE_${i}@@`, codeTokens[i]);
+    }
+    return processed;
+}
+
+const TABLE_SEPARATOR_RE = /^\|\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/;
+
+function splitTableRow(line: string): string[] {
+    const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+    return trimmed.split("|").map((cell) => cell.trim());
+}
+
+export function markdownToHtml(markdown: string): string {
+    const normalized = (markdown || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const lines = normalized.split("\n");
+    const output: string[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+            i++;
+            continue;
+        }
+
+        // Headings
+        const h3Match = trimmed.match(/^###\s+(.+)$/);
+        if (h3Match) {
+            output.push(`<h3>${formatInlineMarkdown(h3Match[1])}</h3>`);
+            i++;
+            continue;
+        }
+        const h2Match = trimmed.match(/^##\s+(.+)$/);
+        if (h2Match) {
+            output.push(`<h2>${formatInlineMarkdown(h2Match[1])}</h2>`);
+            i++;
+            continue;
+        }
+
+        // Markdown table
+        if (
+            trimmed.startsWith("|") &&
+            i + 1 < lines.length &&
+            TABLE_SEPARATOR_RE.test(lines[i + 1].trim())
+        ) {
+            const headers = splitTableRow(trimmed);
+            i += 2;
+            const bodyRows: string[][] = [];
+            while (i < lines.length && lines[i].trim().startsWith("|")) {
+                bodyRows.push(splitTableRow(lines[i]));
+                i++;
+            }
+            const thead = `<thead><tr>${headers.map((h) => `<th>${formatInlineMarkdown(h)}</th>`).join("")}</tr></thead>`;
+            const tbody =
+                bodyRows.length > 0
+                    ? `<tbody>${bodyRows
+                          .map(
+                              (row) =>
+                                  `<tr>${headers
+                                      .map((_, idx) => `<td>${formatInlineMarkdown(row[idx] ?? "")}</td>`)
+                                      .join("")}</tr>`
+                          )
+                          .join("")}</tbody>`
+                    : "";
+            output.push(`<div class="overflow-x-auto my-6"><table>${thead}${tbody}</table></div>`);
+            continue;
+        }
+
+        // Blockquotes
+        if (trimmed.startsWith("> ")) {
+            const quoteLines: string[] = [];
+            while (i < lines.length && lines[i].trim().startsWith("> ")) {
+                quoteLines.push(lines[i].trim().slice(2).trim());
+                i++;
+            }
+            output.push(`<blockquote><p>${formatInlineMarkdown(quoteLines.join(" "))}</p></blockquote>`);
+            continue;
+        }
+
+        // Unordered list
+        if (/^-\s+/.test(trimmed)) {
+            const items: string[] = [];
+            while (i < lines.length && /^-\s+/.test(lines[i].trim())) {
+                items.push(`<li>${formatInlineMarkdown(lines[i].trim().replace(/^-\s+/, ""))}</li>`);
+                i++;
+            }
+            output.push(`<ul>${items.join("")}</ul>`);
+            continue;
+        }
+
+        // Ordered list
+        if (/^\d+\.\s+/.test(trimmed)) {
+            const items: string[] = [];
+            while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+                items.push(`<li>${formatInlineMarkdown(lines[i].trim().replace(/^\d+\.\s+/, ""))}</li>`);
+                i++;
+            }
+            output.push(`<ol>${items.join("")}</ol>`);
+            continue;
+        }
+
+        // Paragraph
+        const paraLines: string[] = [];
+        while (i < lines.length) {
+            const cur = lines[i].trim();
+            if (
+                !cur ||
+                /^#{2,3}\s+/.test(cur) ||
+                cur.startsWith("> ") ||
+                /^-\s+/.test(cur) ||
+                /^\d+\.\s+/.test(cur) ||
+                (cur.startsWith("|") && i + 1 < lines.length && TABLE_SEPARATOR_RE.test(lines[i + 1].trim()))
+            ) {
+                break;
+            }
+            paraLines.push(cur);
+            i++;
+        }
+        if (paraLines.length > 0) {
+            output.push(`<p>${formatInlineMarkdown(paraLines.join(" "))}</p>`);
+        }
+    }
+
+    return sanitizeRichHtml(output.join("\n"));
 }
 
 // --- LOCAL MARKDOWN FALLBACK & DATABASE FETCHING LOGIC ---
+
+function sortPosts(posts: BlogPost[]): BlogPost[] {
+    return [...posts].sort((a, b) => {
+        if (a.featured !== b.featured) return a.featured ? -1 : 1;
+        return new Date(b.date).getTime() - new Date(a.date).getTime();
+    });
+}
 
 function getLocalMarkdownPosts(): BlogPost[] {
     if (!fs.existsSync(CONTENT_DIR)) {
@@ -213,6 +348,7 @@ function getLocalMarkdownPosts(): BlogPost[] {
             const tags = Array.isArray(data.tags)
                 ? data.tags.map(String).filter(Boolean)
                 : [];
+            const isPublished = String(data.published ?? "true").trim().toLowerCase() !== "false";
 
             return {
                 id: `local-${slug}`,
@@ -230,7 +366,7 @@ function getLocalMarkdownPosts(): BlogPost[] {
                 excerptTa: typeof data.excerptTa === "string" && data.excerptTa ? data.excerptTa : null,
                 contentHtmlTa: null,
                 readingTime: calculateReadingTime(htmlContent),
-                published: true,
+                published: isPublished,
                 category: normalizeBlogCategory(typeof data.category === "string" ? data.category : undefined),
                 coverImage: typeof data.coverImage === "string" && data.coverImage ? data.coverImage : null,
                 coverCaption: typeof data.coverCaption === "string" && data.coverCaption ? data.coverCaption : null,
@@ -241,28 +377,33 @@ function getLocalMarkdownPosts(): BlogPost[] {
             };
         });
 
-        return posts.sort((a, b) => {
-            if (a.featured !== b.featured) return a.featured ? -1 : 1;
-            return b.date.getTime() - a.date.getTime();
-        });
+        return sortPosts(posts.filter((post) => post.published));
     } catch {
         return [];
     }
 }
 
 export async function getAllPosts(): Promise<BlogPost[]> {
+    const localPosts = getLocalMarkdownPosts();
     if (!hasDatabaseUrl) {
-        return getLocalMarkdownPosts();
+        return localPosts;
     }
 
     try {
-        const posts = await prisma.blogPost.findMany({
-            where: { published: true },
-            orderBy: [{ featured: "desc" }, { date: "desc" }],
-        });
-        return posts.length > 0 ? posts : getLocalMarkdownPosts();
+        const [publishedDbPosts, allDbSlugs] = await Promise.all([
+            prisma.blogPost.findMany({
+                where: { published: true },
+                orderBy: [{ featured: "desc" }, { date: "desc" }],
+            }),
+            prisma.blogPost.findMany({
+                select: { slug: true },
+            }),
+        ]);
+        const managedSlugs = new Set(allDbSlugs.map((row) => row.slug));
+        const unmigratedLocal = localPosts.filter((post) => !managedSlugs.has(post.slug));
+        return sortPosts([...publishedDbPosts, ...unmigratedLocal]);
     } catch {
-        return getLocalMarkdownPosts();
+        return localPosts;
     }
 }
 
@@ -275,27 +416,47 @@ export const getPostBySlug = cache(async function getPostBySlug(slug: string): P
         const post = await prisma.blogPost.findFirst({
             where: { slug, published: true },
         });
-        return post ?? getLocalMarkdownPosts().find((p) => p.slug === slug && p.published) ?? null;
+        if (post) return post;
+        const dbExisting = await prisma.blogPost.findUnique({
+            where: { slug },
+            select: { slug: true },
+        });
+        if (dbExisting) return null;
+        return getLocalMarkdownPosts().find((p) => p.slug === slug && p.published) ?? null;
     } catch {
         return getLocalMarkdownPosts().find((post) => post.slug === slug && post.published) ?? null;
     }
 });
 
 export async function getLatestPosts(count: number): Promise<BlogPost[]> {
-    if (!hasDatabaseUrl) {
-        return getLocalMarkdownPosts().slice(0, count);
-    }
+    const all = await getAllPosts();
+    return all.slice(0, count);
+}
 
-    try {
-        const posts = await prisma.blogPost.findMany({
-            where: { published: true },
-            orderBy: [{ featured: "desc" }, { date: "desc" }],
-            take: count,
-        });
-        return posts.length > 0 ? posts : getLocalMarkdownPosts().slice(0, count);
-    } catch {
-        return getLocalMarkdownPosts().slice(0, count);
-    }
+export function selectRelatedPosts(posts: BlogPost[], current: BlogPost, count = 3): BlogPost[] {
+    const currentTags = new Set(current.tags.map((t) => t.toLowerCase()));
+    const currentCategory = (current.category || "GUIDE").toUpperCase();
+
+    return posts
+        .filter((post) => post.slug !== current.slug && post.published)
+        .map((post) => {
+            const sharedTags = post.tags.reduce(
+                (acc, tag) => acc + (currentTags.has(tag.toLowerCase()) ? 1 : 0),
+                0
+            );
+            const sameCategory = (post.category || "GUIDE").toUpperCase() === currentCategory ? 2 : 0;
+            return {
+                post,
+                score: sharedTags * 3 + sameCategory,
+                dateMs: new Date(post.date).getTime(),
+            };
+        })
+        .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            return b.dateMs - a.dateMs;
+        })
+        .slice(0, count)
+        .map((entry) => entry.post);
 }
 
 export async function getFeaturedAlert(): Promise<BlogPost | null> {

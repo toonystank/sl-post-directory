@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { extractSourceDomain, getAllPosts, resolveLocalizedBlogPost } from "@/lib/blog";
-import { getUpcomingPostalHoliday } from "@/lib/holidays";
 import { getLocalizedPageMetadata } from "@/lib/seo-office";
 import {
     buildLocalizedAlternates,
@@ -11,7 +10,7 @@ import {
 } from "@/lib/site";
 import NewsFeedClient from "@/components/blog/NewsFeedClient";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export async function generateMetadata({
     params,
@@ -45,7 +44,6 @@ export default async function BlogPage({
         getAllPosts(),
         getTranslations("Blog"),
     ]);
-    const holidayStatus = getUpcomingPostalHoliday(locale);
 
     const serializedPosts = posts.map((post) => {
         const localized = resolveLocalizedBlogPost(post, locale);
@@ -72,7 +70,7 @@ export default async function BlogPage({
                 <p className="text-muted-foreground mt-2 max-w-2xl">{t("lede")}</p>
             </header>
 
-            <NewsFeedClient posts={serializedPosts} holidayStatus={holidayStatus} />
+            <NewsFeedClient posts={serializedPosts} />
         </div>
     );
 }

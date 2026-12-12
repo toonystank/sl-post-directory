@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 
 const COD_PROBE_URL = "https://bepost.lk/p/Search/New_serch_barcode.php";
 const SLP_PROBE_URL = "https://slpmail.slpost.gov.lk/track/";
+const UPU_PROBE_URL = "https://globaltracktrace.ptc.post/gtt.web/Search.aspx";
 const PROBE_TIMEOUT_MS = 4000;
 const SLOW_THRESHOLD_MS = 2500;
 const CACHE_TTL_MS = 60_000;
@@ -18,6 +19,7 @@ export interface UpstreamProbeResult {
 export interface TrackingHealthPayload {
     cod: UpstreamProbeResult;
     slp: UpstreamProbeResult;
+    upu: UpstreamProbeResult;
     checkedAt: string;
 }
 
@@ -62,14 +64,16 @@ export async function GET(): Promise<NextResponse<TrackingHealthPayload>> {
         });
     }
 
-    const [cod, slp] = await Promise.all([
+    const [cod, slp, upu] = await Promise.all([
         probeEndpoint(COD_PROBE_URL),
         probeEndpoint(SLP_PROBE_URL),
+        probeEndpoint(UPU_PROBE_URL),
     ]);
 
     const payload: TrackingHealthPayload = {
         cod,
         slp,
+        upu,
         checkedAt: new Date().toISOString(),
     };
 

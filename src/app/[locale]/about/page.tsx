@@ -3,7 +3,7 @@ import { setRequestLocale } from "next-intl/server";
 import { Link } from "@/navigation";
 import { buildEnglishCanonicalAlternates, getContactEmail } from "@/lib/site";
 
-export const revalidate = 86400;
+export const revalidate = 2592000;
 
 export async function generateMetadata(): Promise<Metadata> {
     return {

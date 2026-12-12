@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth-guard";
 import { verifySameOrigin } from "@/lib/csrf";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
@@ -118,7 +117,6 @@ export async function PUT(req: Request) {
         });
 
         invalidatePublicConfigCache();
-        revalidatePath("/", "layout");
 
         return NextResponse.json(settings, { headers: { "Cache-Control": "no-store" } });
     } catch {

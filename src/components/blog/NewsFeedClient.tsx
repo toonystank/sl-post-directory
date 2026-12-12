@@ -2,12 +2,43 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { BookOpen, Star, ArrowRight, Search, Rss, X } from "lucide-react";
 import { Link } from "@/navigation";
 import BlogCard from "@/components/BlogCard";
-import type { UpcomingPostalHolidayInfo } from "@/lib/holidays";
+import {
+    getColomboTimeParts,
+    getUpcomingPostalHoliday,
+    type UpcomingPostalHolidayInfo,
+} from "@/lib/holidays";
 import { cn } from "@/lib/utils";
+
+const holidayListeners = new Set<() => void>();
+let holidayIntervalId: ReturnType<typeof setInterval> | null = null;
+
+function subscribeToHolidayTick(listener: () => void): () => void {
+    holidayListeners.add(listener);
+    if (!holidayIntervalId && typeof window !== "undefined") {
+        holidayIntervalId = setInterval(() => {
+            for (const fn of holidayListeners) fn();
+        }, 300_000);
+    }
+    return () => {
+        holidayListeners.delete(listener);
+        if (holidayListeners.size === 0 && holidayIntervalId) {
+            clearInterval(holidayIntervalId);
+            holidayIntervalId = null;
+        }
+    };
+}
+
+function getHolidayDaySnapshot(): string {
+    return getColomboTimeParts().todayKey;
+}
+
+function getHolidayServerSnapshot(): null {
+    return null;
+}
 
 export interface PublicNewsPost {
     slug: string;
@@ -38,10 +69,23 @@ export default function NewsFeedClient({
     posts: PublicNewsPost[];
     holidayStatus?: UpcomingPostalHolidayInfo | null;
 }) {
+    const locale = useLocale();
     const t = useTranslations("Blog");
     const [activeCategory, setActiveCategory] = React.useState<(typeof FILTER_KEYS)[number]>("ALL");
     const [query, setQuery] = React.useState("");
     const [visibleCount, setVisibleCount] = React.useState(PAGE_SIZE);
+    const colomboTodayKey = React.useSyncExternalStore(
+        subscribeToHolidayTick,
+        getHolidayDaySnapshot,
+        getHolidayServerSnapshot
+    );
+    const clientHolidayStatus = React.useMemo(() => {
+        if (holidayStatus !== undefined || colomboTodayKey === null) {
+            return null;
+        }
+        return getUpcomingPostalHoliday(locale);
+    }, [holidayStatus, colomboTodayKey, locale]);
+    const resolvedHolidayStatus = holidayStatus ?? clientHolidayStatus;
 
     const normalizedQuery = query.trim().toLowerCase();
 
@@ -79,10 +123,10 @@ export default function NewsFeedClient({
             {/* Live Postal Operations & Holiday Strip + RSS */}
             <div className="rounded-xl border border-border bg-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-[var(--shadow-elev-1)]">
                 <div className="flex flex-wrap items-center gap-2 font-mono">
-                    {holidayStatus?.isTodayHoliday ? (
+                    {resolvedHolidayStatus?.isTodayHoliday ? (
                         <span className="inline-flex items-center gap-1.5 font-bold text-primary">
                             <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
-                            {t("serviceHoliday", { holiday: holidayStatus.todayName || "" })}
+                            {t("serviceHoliday", { holiday: resolvedHolidayStatus.todayName || "" })}
                         </span>
                     ) : (
                         <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
@@ -90,11 +134,11 @@ export default function NewsFeedClient({
                             {t("serviceNormal")}
                         </span>
                     )}
-                    {holidayStatus?.nextHoliday && (
+                    {resolvedHolidayStatus?.nextHoliday && (
                         <span className="text-muted-foreground">
                             · {t("nextHolidayLabel", {
-                                name: holidayStatus.nextHoliday.name,
-                                date: holidayStatus.nextHoliday.date,
+                                name: resolvedHolidayStatus.nextHoliday.name,
+                                date: resolvedHolidayStatus.nextHoliday.date,
                             })}
                         </span>
                     )}

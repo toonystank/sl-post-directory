@@ -3,18 +3,29 @@ import assert from "node:assert/strict";
 import {
     classifyBarcode,
     detectTrackingQuery,
+    getBarcodePrefixLabel,
+    getLiveAutoDetectSummary,
     parseBarcodes,
 } from "./classifier";
 import {
     classifyCodStatus,
+    extractSriLankaLocalIpsPostalCode,
+    extractUpuFormState,
     parseCodDetailsHtml,
     parseCodSummaryHtml,
     parseSlpHtml,
+    parseUpuHtml,
 } from "./parsers";
+import { formatTrackingTimestamp, resolveTrackingOffice } from "./format";
+import { encodeOfficeIndex, LocalOfficeSearchEngine } from "../office-index";
+import officesData from "../../data/offices-enriched.json";
 import { normalizeCodTrackingResult } from "./status";
 import {
+    consumeUpuFormSession,
     signUpstreamSessionCookie,
+    signUpuFormSession,
     verifyUpstreamSessionCookie,
+    verifyUpuFormSession,
 } from "./session-token";
 import { parseSmartSearchIntent } from "../smart-search";
 
@@ -201,4 +212,280 @@ test("signUpstreamSessionCookie and verifyUpstreamSessionCookie round-trip and r
     assert.equal(verifyUpstreamSessionCookie(token), "PHPSESSID=e56iqdgimeleg5p4ahhe2rmj5c");
     assert.equal(verifyUpstreamSessionCookie(`${token}tampered`), null);
     assert.equal(signUpstreamSessionCookie("EVIL=12345"), null);
+});
+
+test("auto-detect handles arbitrary new domestic prefixes and getLiveAutoDetectSummary reflects routing", () => {
+    // New domestic 2-letter prefixes auto-detect via parseBarcodes, detectTrackingQuery, and classifyBarcode
+    assert.deepEqual(parseBarcodes("xz904218310lk, cq123456789lk"), ["XZ904218310LK", "CQ123456789LK"]);
+    assert.deepEqual(detectTrackingQuery("XZ904218310LK"), ["XZ904218310LK"]);
+    assert.equal(classifyBarcode("XZ904218310LK"), "cod_then_slp");
+    assert.equal(getBarcodePrefixLabel("XZ904218310LK"), "COD / SLP Courier (Auto)");
+    assert.equal(getBarcodePrefixLabel("RR123456789LK"), "Registered Post (Not tracked online)");
+
+    const idle = getLiveAutoDetectSummary([], "");
+    assert.equal(idle.pill, "AUTO");
+    assert.equal(idle.tone, "idle");
+
+    const typing = getLiveAutoDetectSummary([], "BD070");
+    assert.equal(typing.pill, "AUTO");
+    assert.match(typing.hint, /Keep typing/);
+
+    const cod = getLiveAutoDetectSummary(["BD070817564LK"], "BD070817564LK");
+    assert.equal(cod.pill, "COD");
+    assert.equal(cod.tone, "cod");
+
+    const slpNew = getLiveAutoDetectSummary(["XZ904218310LK"], "XZ904218310LK");
+    assert.equal(slpNew.pill, "COD→SLP");
+    assert.equal(slpNew.tone, "slp");
+    assert.match(slpNew.hint, /^XZ detected/);
+
+    const intl = getLiveAutoDetectSummary(["EE123456789GB"], "EE123456789GB");
+    assert.equal(intl.pill, "UPU GB");
+    assert.equal(intl.tone, "intl");
+
+    const batch = getLiveAutoDetectSummary(["BD070817564LK", "BF009065544LK"], "BD070817564LK, BF009065544LK");
+    assert.equal(batch.pill, "2 CODES");
+    assert.equal(batch.tone, "batch");
+});
+
+test("classifyBarcode routes outbound Sri Lanka UPU prefixes (LA, LP, EE, CP, VV) to built-in UPU Global", () => {
+    assert.equal(classifyBarcode("LA001271923LK"), "international");
+    assert.equal(classifyBarcode("LP123456789LK"), "international");
+    assert.equal(classifyBarcode("EE123456789LK"), "international");
+    assert.equal(classifyBarcode("CP123456789LK"), "international");
+    assert.equal(classifyBarcode("VV123456789LK"), "international");
+    assert.equal(getBarcodePrefixLabel("LA001271923LK"), "Tracked Packet (UPU)");
+
+    const outboundSummary = getLiveAutoDetectSummary(["LA001271923LK"], "LA001271923LK");
+    assert.equal(outboundSummary.pill, "UPU LK");
+    assert.equal(outboundSummary.tone, "intl");
+    assert.match(outboundSummary.hint, /Global Track & Trace/);
+
+    const laIntent = parseSmartSearchIntent("LA001271923lk");
+    assert.ok(laIntent);
+    assert.equal(laIntent.kind, "tracking");
+    assert.equal(laIntent.primaryBarcode, "LA001271923LK");
+    assert.equal(laIntent.classification, "international");
+    assert.equal(laIntent.trackHref, "/track/LA001271923LK");
+});
+
+test("extractUpuFormState normalizes data URI whitespace and extracts ASP.NET fields", () => {
+    const sampleB64 = Buffer.from("fake-jpeg-bytes-for-unit-test-1234567890abcdef").toString("base64");
+    const html = `
+    <form id="frmMain">
+      <input type="hidden" name="__VIEWSTATE" value="/wEPDwUKLTUyNDE5ODE2MGRk" />
+      <input type="hidden" name="__VIEWSTATEGENERATOR" value="0E00865D" />
+      <input type="hidden" name="__EVENTVALIDATION" value="/wEdAAVtF9D/zTbJMlB0" />
+      <div id="updatePanelMain">
+        <img src="data:image/jpeg;base64, ${sampleB64}" id="imgCaptcha" />
+        <input name="txtCaptchaEncCode" type="text" value="aaY2v+vYYWlmRXKq/jPIOL3y9IeEgNTmQQqMO/0YuiM=" />
+      </div>
+    </form>`;
+
+    const extracted = extractUpuFormState(html);
+    assert.ok(extracted);
+    assert.equal(extracted.captchaImage, `data:image/jpeg;base64,${sampleB64}`);
+    assert.equal(extracted.viewState, "/wEPDwUKLTUyNDE5ODE2MGRk");
+    assert.equal(extracted.viewStateGenerator, "0E00865D");
+    assert.equal(extracted.eventValidation, "/wEdAAVtF9D/zTbJMlB0");
+    assert.equal(extracted.captchaEncCode, "aaY2v+vYYWlmRXKq/jPIOL3y9IeEgNTmQQqMO/0YuiM=");
+});
+
+test("parseUpuHtml parses live LA001271923LK Item summary, Activity summary, and partial destination warning", () => {
+    const sampleB64 = Buffer.from("next-captcha-jpeg-bytes-for-unit-test-1234567890").toString("base64");
+    const html = `
+    <form id="frmMain">
+      <input type="hidden" name="__VIEWSTATE" value="/wEPDwUKMTIzNDU2" />
+      <input type="hidden" name="__VIEWSTATEGENERATOR" value="0E00865D" />
+      <input type="hidden" name="__EVENTVALIDATION" value="/wEdAAVtF9D/next" />
+      <div id="updatePanelMain">
+        <div>
+          <img src="data:image/jpeg;base64, ${sampleB64}" id="imgCaptcha" />
+          <input name="txtCaptchaCode" type="text" id="txtCaptchaCode" />
+          <span id="rqCaptchaCode" style="color:Red;visibility:hidden;">*</span>
+          <input name="txtCaptchaEncCode" type="text" value="NextEncToken==" />
+          <input name="txtItemID" type="text" value="LA001271923LK" />
+        </div>
+        <h3>Item summary</h3>
+        <table>
+          <tr><th>Tracking number</th><th>Origin</th><th>Destination</th><th>Status</th></tr>
+          <tr><td>LA001271923LK</td><td>SRI LANKA</td><td>UNITED KINGDOM</td><td>On route</td></tr>
+        </table>
+        <h3>Activity summary</h3>
+        <table>
+          <tr><th>Local date/time</th><th>Activity</th><th>Location</th><th>Remarks</th></tr>
+          <tr><td>12/10/2026 12:53 PM</td><td>Posting/Collection</td><td>KDP20001</td><td></td></tr>
+          <tr><td>12/10/2026 4:27 PM</td><td>Posting/Collection</td><td>KDP20001</td><td></td></tr>
+          <tr><td>12/11/2026 10:41 AM</td><td>Departure from outward office of exchange</td><td>COLOMBO</td><td></td></tr>
+        </table>
+        <span class="warning">No tracking information is available from UNITED KINGDOM</span>
+      </div>
+    </form>`;
+
+    const parsed = parseUpuHtml(html, "LA001271923LK");
+    assert.equal(parsed.status, "ok");
+    assert.ok(parsed.result);
+    assert.ok(parsed.nextFormState);
+    assert.equal(parsed.result.service, "upu");
+    assert.equal(parsed.result.barcode, "LA001271923LK");
+    assert.equal(parsed.result.originCountry, "Sri Lanka");
+    assert.equal(parsed.result.destinationCountry, "United Kingdom");
+    assert.equal(parsed.result.statusLabel, "On route");
+    assert.equal(parsed.result.statusCategory, "in_transit");
+    assert.equal(parsed.result.events.length, 3);
+    assert.equal(parsed.result.events[0].location, "KDP20001");
+    assert.equal(parsed.result.events[0].officeQuery, "20001");
+    assert.equal(parsed.result.events[2].location, "COLOMBO");
+    assert.equal(parsed.result.events[2].officeQuery, "Colombo");
+    assert.deepEqual(parsed.result.notices, [
+        "No tracking information is available from UNITED KINGDOM",
+    ]);
+    assert.equal(parsed.result.steps[0].state, "completed"); // Posted
+    assert.equal(parsed.result.steps[1].state, "active");    // Exported
+    assert.equal(parsed.result.steps[2].state, "upcoming");  // Destination
+
+    const fmt = formatTrackingTimestamp("12/10/2026 12:53 PM");
+    assert.ok(fmt);
+    assert.equal(fmt.dateShort, "10 Dec 2026");
+    assert.equal(fmt.timeShort, "12:53 PM");
+    assert.equal(fmt.postmarkDate, "10 DEC 26");
+});
+
+test("parseUpuHtml detects invalid CAPTCHA, not found, delivered, and unsuccessful delivery attempts", () => {
+    const sampleB64 = Buffer.from("invalid-retry-jpeg-bytes-for-unit-test-1234567890").toString("base64");
+    const invalidHtml = `
+    <form id="frmMain">
+      <input type="hidden" name="__VIEWSTATE" value="/wEPDwUKInvalid" />
+      <input type="hidden" name="__VIEWSTATEGENERATOR" value="0E00865D" />
+      <input type="hidden" name="__EVENTVALIDATION" value="/wEdAAVtF9D/invalid" />
+      <div id="updatePanelMain">
+        <img src="data:image/jpeg;base64, ${sampleB64}" id="imgCaptcha" />
+        <span id="lblCaptchaInvalid" style="color:Red;">Invalid captcha</span>
+        <input name="txtCaptchaEncCode" type="text" value="RetryEnc==" />
+      </div>
+    </form>`;
+    const invalid = parseUpuHtml(invalidHtml, "LA001271923LK");
+    assert.equal(invalid.status, "invalid_captcha");
+    assert.ok(invalid.nextFormState);
+
+    const notFoundHtml = `
+    <div id="updatePanelMain">
+      <span class="warning">No tracking information is available for this item</span>
+    </div>`;
+    const notFound = parseUpuHtml(notFoundHtml, "XX000000000US");
+    assert.equal(notFound.status, "not_found");
+    assert.equal(notFound.warningMessage, "No tracking information is available for this item");
+
+    const attemptHtml = `
+    <div id="updatePanelMain">
+      <table>
+        <tr><th>Tracking number</th><th>Origin</th><th>Destination</th><th>Status</th></tr>
+        <tr><td>EE123456789GB</td><td>UNITED KINGDOM</td><td>SRI LANKA</td><td>Attempted delivery</td></tr>
+      </table>
+      <table>
+        <tr><th>Local date/time</th><th>Activity</th><th>Location</th><th>Remarks</th></tr>
+        <tr><td>12/11/2026 2:10 PM</td><td>Unsuccessful item delivery attempt</td><td>COLOMBO</td><td>Addressee absent</td></tr>
+        <tr><td>12/09/2026 9:00 AM</td><td>Posting/Collection</td><td>LONDON</td><td></td></tr>
+      </table>
+    </div>`;
+    const attempt = parseUpuHtml(attemptHtml, "EE123456789GB");
+    assert.equal(attempt.status, "ok");
+    assert.ok(attempt.result);
+    assert.equal(attempt.result.statusCategory, "out_for_delivery");
+    // Reverse-chronological rows normalized to chronological order
+    assert.equal(attempt.result.events[0].activity, "Posting/Collection");
+    assert.equal(attempt.result.events[1].activity, "Unsuccessful item delivery attempt");
+    assert.equal(attempt.result.events[1].remarks, "Addressee absent");
+    assert.equal(attempt.result.steps[4].state, "upcoming");
+
+    const deliveredHtml = `
+    <div id="updatePanelMain">
+      <table>
+        <tr><th>Tracking number</th><th>Origin</th><th>Destination</th><th>Status</th></tr>
+        <tr><td>EE123456789GB</td><td>UNITED KINGDOM</td><td>SRI LANKA</td><td>Delivered</td></tr>
+      </table>
+      <table>
+        <tr><th>Local date/time</th><th>Activity</th><th>Location</th><th>Remarks</th></tr>
+        <tr><td>12/09/2026 9:00 AM</td><td>Posting/Collection</td><td>LONDON</td><td></td></tr>
+        <tr><td>12/11/2026 3:30 PM</td><td>Final delivery</td><td>KANDY</td><td>Signed by recipient</td></tr>
+      </table>
+    </div>`;
+    const delivered = parseUpuHtml(deliveredHtml, "EE123456789GB");
+    assert.equal(delivered.status, "ok");
+    assert.ok(delivered.result);
+    assert.equal(delivered.result.statusCategory, "delivered");
+    assert.equal(delivered.result.steps[4].state, "completed");
+});
+
+test("signUpuFormSession and consumeUpuFormSession round-trip, reject tampering, and enforce single-use", async () => {
+    const token = signUpuFormSession({
+        viewState: "/wEPDwUKLTUyNDE5ODE2MGRk",
+        viewStateGenerator: "0E00865D",
+        eventValidation: "/wEdAAVtF9D/zTbJMlB0",
+        captchaEncCode: "aaY2v+vYYWlmRXKq/jPIOL3y9IeEgNTmQQqMO/0YuiM=",
+    });
+    assert.ok(token);
+    assert.equal(verifyUpuFormSession(`${token}tampered`), null);
+
+    const first = await consumeUpuFormSession(token!);
+    assert.ok(first);
+    assert.equal(first.viewStateGenerator, "0E00865D");
+    assert.equal(first.captchaEncCode, "aaY2v+vYYWlmRXKq/jPIOL3y9IeEgNTmQQqMO/0YuiM=");
+
+    // Single-use replay rejection
+    const replay = await consumeUpuFormSession(token!);
+    assert.equal(replay, null);
+});
+
+test("Sri Lanka Local IPS codes (^[A-Z]{2,4}\\d{5}$) resolve via 5-digit postcode & zone fallback without false foreign matches", () => {
+    assert.equal(extractSriLankaLocalIpsPostalCode("KDP20001"), "20001");
+    assert.equal(extractSriLankaLocalIpsPostalCode("KTG20800"), "20800");
+    assert.equal(extractSriLankaLocalIpsPostalCode("CMP00101"), "00101");
+    assert.equal(extractSriLankaLocalIpsPostalCode("GBR99999"), null); // 99 is not a Sri Lanka postal zone
+    assert.equal(extractSriLankaLocalIpsPostalCode("COLOMBO"), null);
+
+    // Offline/pre-index fallback links cleanly to district name instead of dead synthetic code
+    const preIndex = resolveTrackingOffice("KDP20001", "20001", null);
+    assert.equal(preIndex.href, "/browse?q=Kandy");
+
+    const engine = new LocalOfficeSearchEngine(
+        encodeOfficeIndex(officesData as Parameters<typeof encodeOfficeIndex>[0])
+    );
+
+    // Synthetic branch code (20001 -> controlling office Kandy 20000)
+    const kdp = resolveTrackingOffice("KDP20001", "20001", engine);
+    assert.equal(kdp.slug, "kandy-20000");
+    assert.equal(kdp.postalCode, "20000");
+    assert.equal(kdp.href, "/office/kandy-20000");
+
+    // Exact postcode match inside Local IPS code (20800 -> Katugastota)
+    const ktg = resolveTrackingOffice("KTG20800", "20800", engine);
+    assert.equal(ktg.slug, "katugastota-20800");
+    assert.equal(ktg.postalCode, "20800");
+
+    // Synthetic branch code under Negombo (11501 -> 11500)
+    const ngp = resolveTrackingOffice("NGP11501", "11501", engine);
+    assert.equal(ngp.slug, "negombo-11500");
+    assert.equal(ngp.postalCode, "11500");
+
+    // Synthetic Colombo branch code (00101 -> 00100 Colombo G. P. O.)
+    const cmp = resolveTrackingOffice("CMP00101", "00101", engine);
+    assert.equal(cmp.postalCode, "00100");
+    assert.match(cmp.href, /^\/office\/colombo/);
+
+    // Foreign facility code matching [A-Z]{3}\d{5} on non-Sri-Lanka leg must NOT resolve as Sri Lanka office
+    const foreignHtml = `
+    <div id="updatePanelMain">
+      <table>
+        <tr><th>Tracking number</th><th>Origin</th><th>Destination</th><th>Status</th></tr>
+        <tr><td>LE142565858US</td><td>UNITED STATES</td><td>UNITED KINGDOM</td><td>On route</td></tr>
+      </table>
+      <table>
+        <tr><th>Local date/time</th><th>Activity</th><th>Location</th><th>Remarks</th></tr>
+        <tr><td>12/10/2026 9:00 AM</td><td>Posting/Collection</td><td>JFK11430</td><td></td></tr>
+      </table>
+    </div>`;
+    const foreignParsed = parseUpuHtml(foreignHtml, "LE142565858US");
+    assert.equal(foreignParsed.status, "ok");
+    assert.equal(foreignParsed.result?.events[0].officeQuery, undefined);
 });

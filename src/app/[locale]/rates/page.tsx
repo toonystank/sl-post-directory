@@ -15,7 +15,7 @@ import { buildEnglishCanonicalAlternates, buildLocalizedUrl } from "@/lib/site";
 import { safeJsonLd } from "@/lib/security";
 import CountryFlag from "@/components/brand/CountryFlag";
 
-export const revalidate = 86400;
+export const revalidate = 2592000;
 
 export async function generateMetadata(): Promise<Metadata> {
     const title = "Sri Lanka Post Postage Rates 2026 — International, EMS, COD & Local";

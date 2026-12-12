@@ -122,8 +122,8 @@ export default function AdManager({ children }: { children: React.ReactNode }) {
                 setLoading(false);
             }
 
-            // Initialize AdMob only if running inside legacy Capacitor shell
-            if (native && resolvedEnabled) {
+            // Initialize AdMob only if running inside Capacitor shell with native AdMob explicitly enabled
+            if (native && process.env.NEXT_PUBLIC_ENABLE_NATIVE_ADMOB === "true" && resolvedEnabled) {
                 try {
                     const { AdMob } = await import("@capacitor-community/admob");
                     await AdMob.initialize({ testingDevices: [] });

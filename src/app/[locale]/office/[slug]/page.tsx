@@ -14,20 +14,18 @@ import {
 } from "lucide-react";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { getLocalOfficeBySlug, getLocalOfficesByDivision } from "@/lib/local-sqlite";
-import { getPostOfficeStatus, parseOperatingHours } from "@/lib/holidays";
+import { parseOperatingHours } from "@/lib/holidays";
 import { inferHubFromOffice } from "@/lib/mail-routing";
 import { safeJsonLd } from "@/lib/security";
 import {
     buildOfficeMetadataCopy,
     buildOfficeSeoContent,
-    classifyOfficeSitemapTier,
     selectRelatedDivisionOffices,
     type DivisionSiblingCandidate,
     type OfficeSeoInput,
 } from "@/lib/seo-office";
 import {
     buildEnglishCanonicalAlternates,
-    buildLocalizedAlternates,
     buildLocalizedUrl,
     formatSriLankaPhone,
     getDefaultOpenGraphImages,
@@ -40,7 +38,7 @@ import { CopyButton } from "@/components/CopyButton";
 import { BackButton } from "@/components/BackButton";
 import { Button } from "@/components/ui/button";
 import Postmark from "@/components/brand/Postmark";
-import StatusDot from "@/components/brand/StatusDot";
+import LiveOfficeStatus from "./LiveOfficeStatus";
 import PhotoGallery from "@/components/office/PhotoGallery";
 import ControlledOfficesList, { type ControlledOfficeItem } from "@/components/office/ControlledOfficesList";
 import StaffNetworkPanel from "@/components/office/StaffNetworkPanel";
@@ -49,7 +47,7 @@ import ReviewSection from "@/components/ReviewSection";
 import { PhotoUploadClient } from "./PhotoUploadClient";
 import OfficeActions from "./OfficeActions";
 
-export const revalidate = 86400; // Cache the post office page for 24 hours
+export const revalidate = 2592000; // Cache the post office page for 30 days
 export const dynamicParams = true;
 
 // Returning an empty array activates Next.js 16 on-demand ISR caching for all 4,000+ office pages
@@ -302,24 +300,19 @@ export async function generateMetadata({
         };
     }
 
-    const { seoInput, type, normalizedCode } = extractOfficeSeoContext(office);
-    const { tier } = classifyOfficeSitemapTier({ type, postalCode: normalizedCode });
-    const isMajorTier = tier === 1;
-    const effectiveLocale = isMajorTier ? locale : "en";
-    const { title, description } = buildOfficeMetadataCopy(seoInput, effectiveLocale);
-    const canonicalUrl = buildLocalizedUrl(`/office/${office.slug}`, effectiveLocale);
+    const { seoInput } = extractOfficeSeoContext(office);
+    const { title, description } = buildOfficeMetadataCopy(seoInput, locale);
+    const canonicalUrl = buildLocalizedUrl(`/office/${office.slug}`, "en");
 
     return {
         title,
         description,
-        alternates: isMajorTier
-            ? buildLocalizedAlternates(`/office/${office.slug}`, locale)
-            : buildEnglishCanonicalAlternates(`/office/${office.slug}`),
+        alternates: buildEnglishCanonicalAlternates(`/office/${office.slug}`),
         openGraph: {
             title: `${title} | Lanka Post Directory`,
             description,
             url: canonicalUrl,
-            locale: getOgLocale(effectiveLocale),
+            locale: getOgLocale("en"),
             images: getDefaultOpenGraphImages(`${title} | Lanka Post Directory`),
         },
     };
@@ -342,9 +335,8 @@ export default async function OfficeDetails({
     const divisionRaw =
         office.fields.find((f) => f.name === "Division")?.value?.trim() || "";
 
-    const [t, tStatus, reviewSummary, divisionSiblings] = await Promise.all([
+    const [t, reviewSummary, divisionSiblings] = await Promise.all([
         getTranslations("Office"),
-        getTranslations("Status"),
         getApprovedReviewSummary(office.id, office.reviews),
         divisionRaw ? findDivisionSiblings(divisionRaw) : Promise.resolve([]),
     ]);
@@ -371,10 +363,6 @@ export default async function OfficeDetails({
         getField("Working Hours");
     const parsedHours = parseOperatingHours(workingHoursField, is24Hour, type);
     const hoursSummary = is24Hour ? t("open24h") : parsedHours.summary;
-
-    const currentStatus = getPostOfficeStatus(locale, is24Hour, workingHoursField);
-    const statusLabel =
-        currentStatus.status === "holiday" ? tStatus("holiday") : tStatus(currentStatus.label);
 
     const isDeliveryOffice = /^yes|delivery$/i.test(delivery);
     const isNonDeliveryOffice = /^no|non/i.test(delivery);
@@ -723,7 +711,7 @@ export default async function OfficeDetails({
 
             {/* Status Strip */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-foreground py-3 px-1">
-                <StatusDot status={currentStatus.status} label={statusLabel} variant="strip" />
+                <LiveOfficeStatus is24Hour={is24Hour} operatingHours={workingHoursField} />
                 <span className="font-mono text-xs text-muted-foreground">{hoursSummary}</span>
             </div>
 

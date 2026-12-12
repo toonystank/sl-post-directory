@@ -17,7 +17,7 @@ import {
 } from "@/lib/site";
 import BrowseLoading from "./loading";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 const INITIAL_SSR_LIMIT = 24;
 

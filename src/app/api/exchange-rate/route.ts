@@ -11,7 +11,7 @@ interface ExchangeRateCache {
 let cachedRate: ExchangeRateCache | null = null;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
-const EXCHANGE_CACHE_CONTROL = "public, max-age=300, s-maxage=3600, stale-while-revalidate=21600";
+const EXCHANGE_CACHE_CONTROL = "public, max-age=300, s-maxage=21600, stale-while-revalidate=86400";
 
 export async function GET() {
     const now = Date.now();
@@ -34,7 +34,7 @@ export async function GET() {
         const res = await fetch("https://open.er-api.com/v6/latest/USD", {
             signal: controller.signal,
             redirect: "error",
-            next: { revalidate: 3600 },
+            cache: "no-store",
         });
         clearTimeout(timer);
 

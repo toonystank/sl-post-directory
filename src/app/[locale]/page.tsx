@@ -16,7 +16,7 @@ import {
     slugifyDivision,
 } from "@/lib/site";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export async function generateMetadata({
     params,

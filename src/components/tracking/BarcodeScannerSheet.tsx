@@ -1851,9 +1851,11 @@ export default function BarcodeScannerSheet({
                                     <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded bg-muted px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-muted-foreground">
                                         {classifyBarcode(cleanEditable) === "cod_only"
                                             ? "COD"
-                                            : classifyBarcode(cleanEditable) === "slp_likely"
-                                              ? "SLP"
-                                              : "SL POST"}
+                                            : classifyBarcode(cleanEditable) === "international"
+                                              ? "UPU"
+                                              : classifyBarcode(cleanEditable) === "slp_likely"
+                                                ? "SLP"
+                                                : "SL POST"}
                                     </span>
                                 </div>
 

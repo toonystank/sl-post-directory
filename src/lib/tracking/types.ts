@@ -1,10 +1,10 @@
-export type TrackingServiceType = "cod" | "slp" | "international";
+export type TrackingServiceType = "cod" | "slp" | "upu" | "international";
 
 export type BarcodeClassification =
     | "cod_only"       // BD...LK (exclusively COD)
     | "slp_likely"     // NA...LK, BF...LK (check COD first, pre-load SLP CAPTCHA)
-    | "cod_then_slp"   // RA...LK, BG...LK, RR...LK, etc. (check COD first, fallback to SLP)
-    | "international"; // 13-char UPU ending in non-LK country code
+    | "cod_then_slp"   // RA...LK, BG...LK, RR...LK, etc. (check COD first, fallback to SLP, then UPU)
+    | "international"; // Non-LK UPU S10 or outbound LK UPU S10 (LA/LP/EE/EA/CP/VV...LK) -> Global Track & Trace
 
 export type TrackingStatusCategory =
     | "accepted"
@@ -71,6 +71,39 @@ export interface SlpTrackingResult {
     checkedAt: string;
 }
 
+export interface UpuTrackingEvent {
+    id: number;
+    dateTime: string;
+    activity: string;
+    location?: string;
+    country?: string;
+    remarks?: string;
+    officeQuery?: string;
+}
+
+export interface UpuTrackingResult {
+    service: "upu";
+    barcode: string;
+    statusLabel: string;
+    statusCategory: TrackingStatusCategory;
+    originCountry?: string;
+    destinationCountry?: string;
+    mailClass?: string;
+    acceptingOffice?: string;
+    acceptingOfficeQuery?: string;
+    dateAccepted?: string;
+    deliveryOffice?: string;
+    deliveryOfficeQuery?: string;
+    receivedDate?: string;
+    deliveredDate?: string;
+    deliveryEstimate?: string;
+    notices?: string[];
+    extraFields?: Array<{ key: string; label: string; value: string }>;
+    events: UpuTrackingEvent[];
+    steps: TrackingStep[];
+    checkedAt: string;
+}
+
 export interface InternationalTrackingHandoff {
     service: "international";
     barcode: string;
@@ -78,7 +111,10 @@ export interface InternationalTrackingHandoff {
     upuUrl: string;
 }
 
-export type UnifiedTrackingResult = CodTrackingResult | SlpTrackingResult;
+export type UnifiedTrackingResult =
+    | CodTrackingResult
+    | SlpTrackingResult
+    | UpuTrackingResult;
 
 export interface CodLookupItemResponse {
     barcode: string;
@@ -106,5 +142,24 @@ export interface SlpTrackApiResponse {
     success: boolean;
     status: "ok" | "invalid_captcha" | "not_found" | "error";
     result?: SlpTrackingResult;
+    error?: string;
+}
+
+export interface UpuCaptchaApiResponse {
+    success: boolean;
+    image?: string;
+    token?: string;
+    error?: string;
+}
+
+export interface UpuTrackApiResponse {
+    success: boolean;
+    status: "ok" | "invalid_captcha" | "not_found" | "error";
+    result?: UpuTrackingResult;
+    nextCaptcha?: {
+        image: string;
+        token: string;
+    };
+    warningMessage?: string;
     error?: string;
 }

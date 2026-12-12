@@ -17,6 +17,8 @@ import {
     Banknote,
     ChevronDown,
     ChevronRight,
+    Globe,
+    Info,
     RefreshCw,
 } from "lucide-react";
 import { Link } from "@/navigation";
@@ -28,7 +30,11 @@ import {
     getLoadedOfficeIndexSync,
 } from "@/lib/office-index-client";
 import type { LocalOfficeSearchEngine } from "@/lib/office-index";
-import { getBarcodePrefixLabel, getUpuTrackingUrl } from "@/lib/tracking/classifier";
+import {
+    getBarcodeCountrySuffix,
+    getBarcodePrefixLabel,
+    getUpuTrackingUrl,
+} from "@/lib/tracking/classifier";
 import {
     formatTrackingTimestamp,
     resolveTrackingOffice,
@@ -39,6 +45,7 @@ import type {
     TrackingStatusCategory,
     TrackingStep,
     UnifiedTrackingResult,
+    UpuTrackingResult,
 } from "@/lib/tracking/types";
 
 function getStatusBadgeStyle(category: TrackingStatusCategory): {
@@ -90,13 +97,20 @@ function ProgressStepper({
     accentColor,
 }: {
     steps: TrackingStep[];
-    accentColor: "cod" | "slp";
+    accentColor: "cod" | "slp" | "upu";
 }) {
     const completedBg =
         accentColor === "cod"
             ? "bg-[#15803D] text-white"
-            : "bg-primary text-primary-foreground";
-    const completedLine = accentColor === "cod" ? "bg-[#15803D]" : "bg-primary";
+            : accentColor === "upu"
+              ? "bg-[#1D4E9E] text-white"
+              : "bg-primary text-primary-foreground";
+    const completedLine =
+        accentColor === "cod"
+            ? "bg-[#15803D]"
+            : accentColor === "upu"
+              ? "bg-[#1D4E9E]"
+              : "bg-primary";
 
     return (
         <div className="rounded-xl border-[1.5px] border-foreground/85 bg-background/80 px-2.5 py-3 sm:px-4">
@@ -506,6 +520,271 @@ function SlpTimeline({
     );
 }
 
+function UpuTimeline({
+    result,
+    engine,
+}: {
+    result: UpuTrackingResult;
+    engine: LocalOfficeSearchEngine | null;
+}) {
+    const orderedEvents = [...result.events].reverse();
+    const acceptedFmt = formatTrackingTimestamp(result.dateAccepted);
+    const deliveryFmt = formatTrackingTimestamp(result.deliveredDate || result.receivedDate);
+    const deliveryDateLabel = result.deliveredDate ? "Delivered" : "Arrived";
+    const showOriginFacility =
+        Boolean(result.acceptingOffice) &&
+        result.acceptingOffice?.toLowerCase() !== result.originCountry?.toLowerCase();
+    const showDestFacility =
+        Boolean(result.deliveryOffice) &&
+        result.deliveryOffice?.toLowerCase() !== result.destinationCountry?.toLowerCase();
+
+    return (
+        <div className="space-y-3">
+            {/* International Origin -> Destination Route Summary */}
+            {(result.originCountry || result.destinationCountry || result.acceptingOffice) && (
+                <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                    <div className="flex flex-col justify-between rounded-xl border-[1.5px] border-foreground bg-background/70 p-2.5 sm:p-3.5 min-w-0">
+                        <div className="min-w-0">
+                            <span className="label-mono block text-[9.5px] sm:text-[11px] truncate">
+                                Origin · Dispatch
+                            </span>
+                            {result.originCountry && (
+                                <p className="mt-1 font-heading text-xs sm:text-sm font-extrabold text-foreground truncate flex items-center gap-1">
+                                    <Globe className="h-3.5 w-3.5 text-[#1D4E9E] dark:text-blue-300 shrink-0" />
+                                    <span className="truncate">{result.originCountry}</span>
+                                </p>
+                            )}
+                            {showOriginFacility && result.acceptingOffice && (
+                                <div className="mt-1.5">
+                                    {result.acceptingOfficeQuery ? (
+                                        <ResolvedOfficeBadge
+                                            rawLabel={result.acceptingOffice}
+                                            rawQuery={result.acceptingOfficeQuery}
+                                            engine={engine}
+                                            compact
+                                        />
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1 rounded-md border border-foreground/45 bg-card px-2 py-0.5 font-mono text-[11px] font-bold text-foreground max-w-full truncate">
+                                            <MapPin className="h-3 w-3 text-[#1D4E9E] dark:text-blue-300 shrink-0" />
+                                            <span className="truncate">{result.acceptingOffice}</span>
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        {acceptedFmt && (
+                            <div className="mt-2 pt-1.5 border-t border-dashed border-foreground/20 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                                <span className="font-bold text-foreground">{acceptedFmt.dateShort}</span>
+                                {acceptedFmt.timeShort && (
+                                    <span className="font-mono text-[10px] font-semibold text-muted-foreground tabular-nums">
+                                        {acceptedFmt.timeShort}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col justify-between rounded-xl border-[1.5px] border-foreground bg-background/70 p-2.5 sm:p-3.5 min-w-0">
+                        <div className="min-w-0">
+                            <span className="label-mono block text-[9.5px] sm:text-[11px] truncate">
+                                Destination · Arrival
+                            </span>
+                            {result.destinationCountry ? (
+                                <p className="mt-1 font-heading text-xs sm:text-sm font-extrabold text-foreground truncate flex items-center gap-1">
+                                    <Globe className="h-3.5 w-3.5 text-[#1D4E9E] dark:text-blue-300 shrink-0" />
+                                    <span className="truncate">{result.destinationCountry}</span>
+                                </p>
+                            ) : (
+                                <span className="mt-1 block text-xs font-semibold text-muted-foreground">—</span>
+                            )}
+                            {showDestFacility && result.deliveryOffice && (
+                                <div className="mt-1.5">
+                                    {result.deliveryOfficeQuery ? (
+                                        <ResolvedOfficeBadge
+                                            rawLabel={result.deliveryOffice}
+                                            rawQuery={result.deliveryOfficeQuery}
+                                            engine={engine}
+                                            compact
+                                        />
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1 rounded-md border border-foreground/45 bg-card px-2 py-0.5 font-mono text-[11px] font-bold text-foreground max-w-full truncate">
+                                            <MapPin className="h-3 w-3 text-[#1D4E9E] dark:text-blue-300 shrink-0" />
+                                            <span className="truncate">{result.deliveryOffice}</span>
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        {deliveryFmt && (
+                            <div className="mt-2 pt-1.5 border-t border-dashed border-foreground/20 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                                <span className="font-bold text-foreground">
+                                    {deliveryDateLabel}: {deliveryFmt.dateShort}
+                                </span>
+                                {deliveryFmt.timeShort && (
+                                    <span className="font-mono text-[10px] font-semibold text-muted-foreground tabular-nums">
+                                        {deliveryFmt.timeShort}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Extra Summary Metadata (Mail Class, etc.) */}
+            {(result.mailClass || (result.extraFields && result.extraFields.length > 0)) && (
+                <div className="grid grid-cols-2 gap-2">
+                    {result.mailClass && (
+                        <div className="rounded-lg border-[1.5px] border-foreground/40 bg-background/70 px-2.5 py-2">
+                            <span className="label-mono block text-[10px]">Mail Class</span>
+                            <div className="mt-0.5 text-xs sm:text-sm font-bold text-foreground">
+                                {result.mailClass}
+                            </div>
+                        </div>
+                    )}
+                    {result.extraFields?.map((ef) => (
+                        <div
+                            key={ef.key}
+                            className="rounded-lg border-[1.5px] border-foreground/40 bg-background/70 px-2.5 py-2"
+                        >
+                            <span className="label-mono block text-[10px]">{ef.label}</span>
+                            <div className="mt-0.5 text-xs sm:text-sm font-bold text-foreground">
+                                {ef.value}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* UPU Partial / Destination Carrier Notice (e.g. "No tracking information is available from UNITED KINGDOM") */}
+            {result.notices && result.notices.length > 0 && (
+                <div className="rounded-xl border-[1.5px] border-foreground/70 bg-secondary/20 px-3 py-2.5 space-y-1">
+                    {result.notices.map((notice) => (
+                        <div key={notice} className="flex items-start gap-2 text-xs font-semibold text-foreground">
+                            <Info className="h-4 w-4 text-[#1D4E9E] dark:text-blue-300 shrink-0 mt-0.5" />
+                            <span>{notice}</span>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* International Activity Summary Log */}
+            {orderedEvents.length > 0 && (
+                <div className="rounded-xl border-[1.5px] border-foreground bg-background/60 overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-foreground bg-muted/70 px-3 py-2">
+                        <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-foreground">
+                            Activity Summary ({orderedEvents.length})
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                            Newest first
+                        </span>
+                    </div>
+
+                    <div className="divide-y divide-dashed divide-foreground/20 p-2.5 sm:p-3.5">
+                        {orderedEvents.map((ev, idx) => {
+                            const isLatest = idx === 0;
+                            const isLast = idx === orderedEvents.length - 1;
+                            const fmt = formatTrackingTimestamp(ev.dateTime);
+                            const resolvedLoc =
+                                ev.location && ev.officeQuery
+                                    ? resolveTrackingOffice(ev.location, ev.officeQuery, engine)
+                                    : null;
+
+                            return (
+                                <div
+                                    key={`${ev.id}-${ev.dateTime}`}
+                                    className={cn(
+                                        "flex gap-2.5",
+                                        idx > 0 && "pt-2.5",
+                                        !isLast && "pb-2.5"
+                                    )}
+                                >
+                                    <div className="flex flex-col items-center shrink-0 w-5 pt-0.5">
+                                        <span
+                                            className={cn(
+                                                "flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-foreground font-mono text-[10px] font-bold",
+                                                isLatest
+                                                    ? "bg-[#1D4E9E] text-white shadow-[0_1px_0_0_hsl(var(--foreground))]"
+                                                    : "bg-card text-muted-foreground"
+                                            )}
+                                        >
+                                            {ev.id}
+                                        </span>
+                                    </div>
+
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <p
+                                                    className={cn(
+                                                        "font-heading text-xs sm:text-sm font-extrabold leading-snug",
+                                                        isLatest ? "text-foreground" : "text-foreground/85"
+                                                    )}
+                                                >
+                                                    {ev.activity}
+                                                </p>
+                                                {isLatest && (
+                                                    <span className="rounded bg-[#1D4E9E] px-1.5 py-px font-mono text-[8.5px] font-bold uppercase text-white border border-foreground/40">
+                                                        Latest
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {fmt && (
+                                                <span className="font-mono text-[10.5px] font-semibold text-muted-foreground tabular-nums shrink-0">
+                                                    {fmt.dateShort}
+                                                    {fmt.timeShort ? ` · ${fmt.timeShort}` : ""}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {(resolvedLoc || ev.location || ev.country) && (
+                                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                                {resolvedLoc ? (
+                                                    <Link
+                                                        href={resolvedLoc.href}
+                                                        onClick={() => triggerHaptic("light")}
+                                                        className="tap inline-flex items-center gap-1 rounded border border-foreground/35 bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground hover:border-foreground hover:bg-secondary/30 transition-colors"
+                                                    >
+                                                        <MapPin className="h-3 w-3 shrink-0 text-[#1D4E9E] dark:text-blue-300" />
+                                                        <span>{resolvedLoc.displayName}</span>
+                                                        {resolvedLoc.postalCode && (
+                                                            <span className="ml-0.5 font-mono text-[10px] font-bold text-[#1D4E9E] dark:text-blue-300">
+                                                                · {resolvedLoc.postalCode}
+                                                            </span>
+                                                        )}
+                                                    </Link>
+                                                ) : ev.location ? (
+                                                    <span className="inline-flex items-center gap-1 rounded border border-foreground/35 bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                                                        <MapPin className="h-3 w-3 shrink-0 text-[#1D4E9E] dark:text-blue-300" />
+                                                        <span>{ev.location}</span>
+                                                    </span>
+                                                ) : null}
+                                                {ev.country && (
+                                                    <span className="inline-flex items-center gap-1 rounded border border-foreground/25 bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
+                                                        <Globe className="h-2.5 w-2.5 shrink-0" />
+                                                        <span>{ev.country}</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {ev.remarks && (
+                                            <p className="mt-1 text-[11px] text-muted-foreground leading-snug">
+                                                {ev.remarks}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function TrackingResultCard({
     result,
     isOfflineCache = false,
@@ -549,8 +828,34 @@ export default function TrackingResultCard({
     const badge = getStatusBadgeStyle(result.statusCategory);
     const prefixLabel = getBarcodePrefixLabel(result.barcode);
     const isCod = result.service === "cod";
+    const isUpu = result.service === "upu";
 
     const stampData = React.useMemo(() => {
+        if (result.service === "upu") {
+            const latestEv = result.events[result.events.length - 1];
+            const rawDate =
+                result.deliveredDate ||
+                result.receivedDate ||
+                latestEv?.dateTime ||
+                result.dateAccepted;
+            const fmt = formatTrackingTimestamp(rawDate);
+            const suffix = getBarcodeCountrySuffix(result.barcode) || "UPU";
+            const label = (
+                result.destinationCountry ||
+                result.originCountry ||
+                latestEv?.location ||
+                "GLOBAL POST"
+            )
+                .trim()
+                .toUpperCase();
+            return {
+                code: suffix,
+                label,
+                date: fmt?.postmarkDate || "UPU GTT",
+                time: fmt?.postmarkTime,
+            };
+        }
+
         const primaryOfficeRaw = result.deliveryOffice || result.acceptingOffice || "SRI LANKA";
         const primaryQuery = result.deliveryOfficeQuery || result.acceptingOfficeQuery;
         const resolved = resolveTrackingOffice(primaryOfficeRaw, primaryQuery, officeEngine);
@@ -604,23 +909,35 @@ export default function TrackingResultCard({
     };
 
     const whatsappText = React.useMemo(() => {
+        const serviceName = isCod ? "COD" : isUpu ? "UPU Global" : "SLP Courier";
         const lines = [
             `📦 *Lanka Post Directory — Tracking*`,
-            `Barcode: *${result.barcode}* (${isCod ? "COD" : "SLP Courier"})`,
+            `Barcode: *${result.barcode}* (${serviceName})`,
             `Status: *${result.statusLabel}*`,
         ];
-        if (result.acceptingOffice) lines.push(`Origin: ${result.acceptingOffice}`);
-        if (result.deliveryOffice) lines.push(`Destination: ${result.deliveryOffice}`);
-        if (result.service === "cod" && result.settledDate) {
-            lines.push(`Settled Date: ${result.settledDate}`);
-        }
-        if (result.service === "slp" && result.events.length > 0) {
-            const latest = result.events[result.events.length - 1];
-            lines.push(`Latest: ${latest.event} (${latest.dateTime} · ${latest.location})`);
+        if (result.service === "upu") {
+            if (result.originCountry) lines.push(`Origin: ${result.originCountry}`);
+            if (result.destinationCountry) lines.push(`Destination: ${result.destinationCountry}`);
+            if (result.events.length > 0) {
+                const latest = result.events[result.events.length - 1];
+                lines.push(
+                    `Latest: ${latest.activity} (${[latest.dateTime, latest.location].filter(Boolean).join(" · ")})`
+                );
+            }
+        } else {
+            if (result.acceptingOffice) lines.push(`Origin: ${result.acceptingOffice}`);
+            if (result.deliveryOffice) lines.push(`Destination: ${result.deliveryOffice}`);
+            if (result.service === "cod" && result.settledDate) {
+                lines.push(`Settled Date: ${result.settledDate}`);
+            }
+            if (result.service === "slp" && result.events.length > 0) {
+                const latest = result.events[result.events.length - 1];
+                lines.push(`Latest: ${latest.event} (${latest.dateTime} · ${latest.location})`);
+            }
         }
         lines.push(`\n🔗 ${shareUrl}`);
         return lines.join("\n");
-    }, [result, isCod, shareUrl]);
+    }, [result, isCod, isUpu, shareUrl]);
 
     const handleNativeOrWhatsappShare = async () => {
         triggerHaptic("light");
@@ -641,15 +958,25 @@ export default function TrackingResultCard({
 
     const compactSummary = React.useMemo(() => {
         const parts: string[] = [];
-        const from = result.acceptingOfficeQuery || result.acceptingOffice;
-        const to = result.deliveryOfficeQuery || result.deliveryOffice;
+        const from =
+            result.service === "upu"
+                ? result.originCountry || result.acceptingOffice
+                : result.acceptingOfficeQuery || result.acceptingOffice;
+        const to =
+            result.service === "upu"
+                ? result.destinationCountry || result.deliveryOffice
+                : result.deliveryOfficeQuery || result.deliveryOffice;
         const route = [from, to].filter(Boolean).join(" → ");
         if (route) parts.push(route);
         if (result.service === "slp" && result.events.length > 0) {
             const latest = result.events[result.events.length - 1];
             if (latest?.event) parts.push(latest.event);
         }
-        if (stampData.date && stampData.date !== "SL POST") {
+        if (result.service === "upu" && result.events.length > 0) {
+            const latest = result.events[result.events.length - 1];
+            if (latest?.activity) parts.push(latest.activity);
+        }
+        if (stampData.date && stampData.date !== "SL POST" && stampData.date !== "UPU GTT") {
             parts.push(stampData.date);
         }
         return parts.join(" · ");
@@ -665,7 +992,7 @@ export default function TrackingResultCard({
                 aria-hidden="true"
                 className={cn(
                     "h-2 w-full border-b-2 border-foreground",
-                    isCod ? "bg-[#15803D]" : "airmail-stripe"
+                    isCod ? "bg-[#15803D]" : isUpu ? "par-avion-stripe" : "airmail-stripe"
                 )}
             />
 
@@ -688,10 +1015,12 @@ export default function TrackingResultCard({
                                 "rounded-[4px] border-[1.5px] border-foreground px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider",
                                 isCod
                                     ? "bg-[#15803D] text-white"
-                                    : "bg-primary text-primary-foreground"
+                                    : isUpu
+                                      ? "bg-[#1D4E9E] text-white"
+                                      : "bg-primary text-primary-foreground"
                             )}
                         >
-                            {isCod ? "COD" : "SLP Courier"}
+                            {isCod ? "COD" : isUpu ? "UPU Global" : "SLP Courier"}
                         </span>
                         <span className="font-mono text-[11px] font-semibold text-muted-foreground truncate">
                             {prefixLabel}
@@ -812,7 +1141,7 @@ export default function TrackingResultCard({
                         time={stampData.time}
                         size="sm"
                         boxSize={56}
-                        tone={isCod ? "ink" : "red"}
+                        tone={isCod || isUpu ? "ink" : "red"}
                         rotate={-11}
                         className="hidden md:block shrink-0"
                     />
@@ -850,6 +1179,8 @@ export default function TrackingResultCard({
 
                         {result.service === "cod" ? (
                             <CodDetailsSection result={result} engine={officeEngine} />
+                        ) : result.service === "upu" ? (
+                            <UpuTimeline result={result} engine={officeEngine} />
                         ) : (
                             <SlpTimeline result={result} engine={officeEngine} />
                         )}
@@ -857,7 +1188,12 @@ export default function TrackingResultCard({
                         {/* Footer Ledger Strip */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-dashed border-foreground/25 text-[10.5px] text-muted-foreground print:hidden">
                             <span className="font-mono">
-                                Source: {isCod ? "bepost.lk (COD)" : "slpmail.slpost.gov.lk (SLP)"}
+                                Source:{" "}
+                                {isCod
+                                    ? "bepost.lk (COD)"
+                                    : isUpu
+                                      ? "globaltracktrace.ptc.post (UPU)"
+                                      : "slpmail.slpost.gov.lk (SLP)"}
                             </span>
                             <a
                                 href={getUpuTrackingUrl(result.barcode)}
@@ -865,7 +1201,7 @@ export default function TrackingResultCard({
                                 rel="noopener noreferrer"
                                 className="tap inline-flex items-center gap-1 font-mono font-bold text-foreground hover:text-primary transition-colors"
                             >
-                                <span>UPU International</span>
+                                <span>{isUpu ? "Official UPU Portal" : "UPU International"}</span>
                                 <ExternalLink className="h-3 w-3" />
                             </a>
                         </div>

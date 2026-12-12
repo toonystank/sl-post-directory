@@ -11,7 +11,7 @@ import { safeJsonLd } from "@/lib/security";
 import { buildEnglishCanonicalAlternates, buildLocalizedUrl } from "@/lib/site";
 import PostageCalculator from "@/components/PostageCalculator";
 
-export const revalidate = 86400;
+export const revalidate = 2592000;
 
 const LOCAL_WEIGHTS = [30, 100, 250, 500, 1000, 2000, 5000, 10000];
 

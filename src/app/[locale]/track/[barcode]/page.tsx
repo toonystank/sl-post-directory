@@ -12,7 +12,7 @@ export async function generateMetadata({
     const clean = decodeURIComponent(barcode).trim().toUpperCase();
     return {
         title: `Track ${clean} · Sri Lanka Post`,
-        description: `Live Sri Lanka Post tracking status for ${clean} (COD & SLP Mail Courier).`,
+        description: `Live Sri Lanka Post & UPU Global tracking status for ${clean} (COD, SLP Mail Courier & International).`,
         alternates: buildLocalizedAlternates(`/track/${encodeURIComponent(clean)}`, locale),
         robots: {
             index: false,

@@ -29,13 +29,14 @@ export default function AdBanner({ position = "in-feed", className = "", style }
     const hasRequestedNativeBanner = useRef(false);
     const { adsEnabled, loading } = useAds();
     const isHiddenRoute = HIDDEN_ON.some((p) => pathname.startsWith(p));
+    const enableNativeAdMob = process.env.NEXT_PUBLIC_ENABLE_NATIVE_ADMOB === "true";
 
     useEffect(() => {
         if (isHiddenRoute) return;
         const native = isNativePlatform();
         setIsNative(native);
 
-        if (native && position === "sticky-bottom" && !hasRequestedNativeBanner.current && adsEnabled) {
+        if (native && enableNativeAdMob && position === "sticky-bottom" && !hasRequestedNativeBanner.current && adsEnabled) {
             hasRequestedNativeBanner.current = true;
             
             const showNativeBanner = async () => {
@@ -65,7 +66,7 @@ export default function AdBanner({ position = "in-feed", className = "", style }
                 hasRequestedNativeBanner.current = false;
             };
         }
-    }, [position, adsEnabled, isHiddenRoute]);
+    }, [position, adsEnabled, isHiddenRoute, enableNativeAdMob]);
 
     // Hide on auth/admin workspace or when disabled
     if (isHiddenRoute || loading || !adsEnabled) return null;
@@ -73,13 +74,17 @@ export default function AdBanner({ position = "in-feed", className = "", style }
     // Don't render until we know the platform
     if (isNative === null) return null;
 
+    if (isNative && !enableNativeAdMob) {
+        return null;
+    }
+
     // For Sticky Bottom on Native, the AdMob SDK handles drawing it OVER the webview.
     if (isNative && position === "sticky-bottom") {
         return null;
     }
 
     // Native In-Feed placeholder
-    if (isNative && position === "in-feed") {
+    if (isNative && enableNativeAdMob && position === "in-feed") {
         return (
              <div className={`w-full border border-dashed border-foreground/30 rounded-md p-4 flex flex-col items-center justify-center text-center space-y-1 my-2 ${className}`} style={style}>
                  <MapPin className="w-5 h-5 text-muted-foreground" />

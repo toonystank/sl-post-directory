@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractSourceDomain, resolveLocalizedBlogPost, type BlogPost } from "./blog";
+import fs from "node:fs";
+import path from "node:path";
+import {
+    BLOG_CATEGORIES,
+    calculateReadingTime,
+    extractSourceDomain,
+    markdownToHtml,
+    normalizeBlogCategory,
+    parseFrontmatter,
+    resolveLocalizedBlogPost,
+    selectRelatedPosts,
+    type BlogPost,
+} from "./blog";
 import { buildRssXml, escapeXml } from "./rss";
 import { getUpcomingPostalHoliday } from "./holidays";
 import { getServerRateConfig } from "./server-rates";
@@ -106,4 +118,95 @@ test("getServerRateConfig returns valid merged RateConfig", async () => {
     assert.ok(config.domesticServices.length >= DEFAULT_RATE_CONFIG.domesticServices.length);
     assert.ok(config.emsCountries.length >= DEFAULT_RATE_CONFIG.emsCountries.length);
     assert.ok(config.emsZones.length >= DEFAULT_RATE_CONFIG.emsZones.length);
+});
+
+test("markdownToHtml renders tables, lists, blockquotes, inline code, safe links, and CRLF cleanly", () => {
+    const md = [
+        "## Domestic Rates",
+        "",
+        "| Service | Rate |",
+        "| :--- | :--- |",
+        "| `Letter` | **Rs. 70** |",
+        "",
+        "> Tip: Check *exact* fees on [Calculator](/calculator) or [SL Post](https://slpost.gov.lk).",
+        "",
+        "1. Weigh item",
+        "2. Pay at counter",
+    ].join("\r\n");
+
+    const html = markdownToHtml(md);
+    assert.match(html, /<h2>Domestic Rates<\/h2>/);
+    assert.match(html, /<table><thead><tr><th>Service<\/th><th>Rate<\/th><\/tr><\/thead><tbody><tr><td><code>Letter<\/code><\/td><td><strong>Rs\. 70<\/strong><\/td><\/tr><\/tbody><\/table>/);
+    assert.match(html, /<blockquote><p>Tip: Check <em>exact<\/em> fees on <a href="\/calculator"[^>]*>Calculator<\/a> or <a href="https:\/\/slpost\.gov\.lk"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>SL Post<\/a>\.<\/p><\/blockquote>/);
+    assert.equal(/href="\/calculator"[^>]*target="_blank"/.test(html), false);
+    assert.match(html, /<ol><li>Weigh item<\/li><li>Pay at counter<\/li><\/ol>/);
+});
+
+test("selectRelatedPosts excludes current post, prioritizes shared tags and category, and caps count", () => {
+    const makePost = (slug: string, category: string, tags: string[], date: string): BlogPost => {
+        const d = new Date(date);
+        return {
+            id: slug,
+            slug,
+            title: slug,
+            excerpt: slug,
+            date: d,
+            author: "Lanka Post",
+            tags,
+            contentHtml: "<p>Body</p>",
+            titleSi: null,
+            excerptSi: null,
+            contentHtmlSi: null,
+            titleTa: null,
+            excerptTa: null,
+            contentHtmlTa: null,
+            readingTime: 3,
+            published: true,
+            category,
+            coverImage: null,
+            coverCaption: null,
+            featured: false,
+            sourceUrl: null,
+            createdAt: d,
+            updatedAt: d,
+        };
+    };
+
+    const current = makePost("current", "TARIFF", ["cod", "tariffs"], "2026-11-30");
+    const bestMatch = makePost("best", "TARIFF", ["cod", "tariffs", "2026"], "2026-11-10");
+    const tagMatch = makePost("tag-only", "GUIDE", ["cod"], "2026-11-29");
+    const catMatch = makePost("cat-only", "TARIFF", ["international"], "2026-11-28");
+    const unrelated = makePost("unrelated", "NEWS", ["holidays"], "2026-11-30");
+
+    const related = selectRelatedPosts([current, unrelated, catMatch, tagMatch, bestMatch], current, 3);
+    assert.equal(related.length, 3);
+    assert.deepEqual(
+        related.map((p) => p.slug),
+        ["best", "tag-only", "cat-only"]
+    );
+});
+
+test("all local blog markdown articles parse cleanly with valid metadata and safe HTML", () => {
+    const contentDir = path.join(process.cwd(), "src", "content", "blog");
+    const files = fs.readdirSync(contentDir).filter((f) => f.endsWith(".md"));
+    assert.equal(files.length, 9);
+
+    for (const file of files) {
+        const raw = fs.readFileSync(path.join(contentDir, file), "utf8");
+        const { data, content } = parseFrontmatter(raw);
+        const title = String(data.title || "").trim();
+        const excerpt = String(data.excerpt || "").trim();
+        const date = new Date(String(data.date || ""));
+        const category = normalizeBlogCategory(typeof data.category === "string" ? data.category : undefined);
+        const html = markdownToHtml(content);
+        const readingTime = calculateReadingTime(html);
+
+        assert.ok(title.length > 10, `${file} should have a descriptive title`);
+        assert.ok(excerpt.length > 20, `${file} should have a descriptive excerpt`);
+        assert.equal(Number.isNaN(date.getTime()), false, `${file} should have a valid date`);
+        assert.ok(BLOG_CATEGORIES.includes(category), `${file} should have a valid category`);
+        assert.ok(readingTime >= 2, `${file} should have readingTime >= 2 (got ${readingTime})`);
+        assert.equal(html.includes("<script"), false, `${file} should not contain script tags`);
+        assert.equal(html.includes("javascript:"), false, `${file} should not contain javascript: URLs`);
+    }
 });

@@ -1,11 +1,51 @@
 "use client";
 
+type WindowWithCapacitor = Window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+};
+
+let hapticsModulePromise: Promise<typeof import("@capacitor/haptics")> | null = null;
+
+function isCapacitorNative(): boolean {
+    return (
+        typeof window !== "undefined" &&
+        Boolean((window as WindowWithCapacitor).Capacitor?.isNativePlatform?.())
+    );
+}
+
+function getCapacitorHaptics() {
+    if (!hapticsModulePromise) {
+        hapticsModulePromise = import("@capacitor/haptics");
+    }
+    return hapticsModulePromise;
+}
+
 /**
- * Lightweight native-feel haptic feedback helper.
- * Uses Vibration API on Android browsers / TWA without throwing on unsupported platforms (iOS Safari / desktop).
- * Future Play Store / App Store packaging can swap in `@capacitor/haptics` behind this same signature.
+ * Native-feel haptic feedback helper.
+ * Uses `@capacitor/haptics` when running inside the native Capacitor shell,
+ * falling back to the Web Vibration API on Android browsers / TWA.
  */
 export function triggerHaptic(pattern: "light" | "medium" | "success" | "selection" = "light"): void {
+    if (isCapacitorNative()) {
+        void getCapacitorHaptics()
+            .then(({ Haptics, ImpactStyle, NotificationType }) => {
+                if (pattern === "success") {
+                    return Haptics.notification({ type: NotificationType.Success });
+                }
+                if (pattern === "medium") {
+                    return Haptics.impact({ style: ImpactStyle.Medium });
+                }
+                if (pattern === "selection") {
+                    return Haptics.selectionChanged();
+                }
+                return Haptics.impact({ style: ImpactStyle.Light });
+            })
+            .catch(() => {
+                // Ignore native haptics failures
+            });
+        return;
+    }
+
     if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
         return;
     }

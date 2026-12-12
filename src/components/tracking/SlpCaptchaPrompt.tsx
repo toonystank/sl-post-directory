@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, RefreshCw, ShieldCheck, ArrowRight, AlertCircle } from "lucide-react";
+import { Loader2, RefreshCw, ShieldCheck, ArrowRight, AlertCircle, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { triggerHaptic } from "@/lib/haptics";
 
@@ -15,6 +15,7 @@ interface SlpCaptchaPromptProps {
     onRefresh: () => void;
     onSubmit: (captchaCode: string) => void;
     onSkip?: () => void;
+    onTryUpu?: () => void;
 }
 
 export default function SlpCaptchaPrompt({
@@ -27,6 +28,7 @@ export default function SlpCaptchaPrompt({
     onRefresh,
     onSubmit,
     onSkip,
+    onTryUpu,
 }: SlpCaptchaPromptProps) {
     const [code, setCode] = React.useState("");
     const inputRef = React.useRef<HTMLInputElement>(null);
@@ -183,6 +185,26 @@ export default function SlpCaptchaPrompt({
                         </div>
                     </div>
                 </form>
+
+                {onTryUpu && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-dashed border-foreground/20 text-xs">
+                        <span className="text-muted-foreground">
+                            International dispatch (EMS / Registered / Air Parcel)?
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                triggerHaptic("light");
+                                onTryUpu();
+                            }}
+                            disabled={submitting}
+                            className="tap inline-flex items-center gap-1.5 rounded-md border-[1.5px] border-foreground bg-[#1D4E9E] px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-[0_1px_0_0_hsl(var(--foreground))] hover:opacity-95 disabled:opacity-50"
+                        >
+                            <Globe className="h-3.5 w-3.5" />
+                            <span>Check UPU Global Instead</span>
+                        </button>
+                    </div>
+                )}
             </div>
         </div>
     );

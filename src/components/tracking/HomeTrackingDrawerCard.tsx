@@ -25,6 +25,8 @@ import type {
     SlpCaptchaApiResponse,
     SlpTrackApiResponse,
     UnifiedTrackingResult,
+    UpuCaptchaApiResponse,
+    UpuTrackApiResponse,
 } from "@/lib/tracking/types";
 
 const HISTORY_STORAGE_KEY = "lpd_tracking_history_v1";
@@ -34,8 +36,23 @@ const liveResultCache = new Map<
     string,
     | { state: "found"; result: UnifiedTrackingResult }
     | { state: "needs_slp" }
+    | { state: "needs_upu" }
     | { state: "not_found"; message: string }
 >();
+
+function readResultFromLocalStorage(barcode: string): UnifiedTrackingResult | null {
+    if (typeof window === "undefined") return null;
+    try {
+        const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Array<{ barcode?: string; result?: UnifiedTrackingResult }>;
+        if (!Array.isArray(parsed)) return null;
+        const hit = parsed.find((i) => i?.barcode === barcode && i?.result);
+        return hit?.result ?? null;
+    } catch {
+        return null;
+    }
+}
 
 function saveResultToLocalStorage(result: UnifiedTrackingResult) {
     if (typeof window === "undefined") return;
@@ -73,14 +90,15 @@ export default function HomeTrackingDrawerCard({
     const isIntl = intent.classification === "international";
 
     const [lookupState, setLookupState] = React.useState<
-        "idle" | "checking_cod" | "found" | "needs_slp" | "not_found" | "error"
+        "idle" | "checking_cod" | "found" | "needs_slp" | "needs_upu" | "not_found" | "error"
     >("idle");
     const [liveResult, setLiveResult] = React.useState<UnifiedTrackingResult | null>(null);
     const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
 
-    // Inline SLP CAPTCHA state
+    // Inline SLP / UPU CAPTCHA state
     const [captchaImage, setCaptchaImage] = React.useState<string | null>(null);
     const [captchaToken, setCaptchaToken] = React.useState<string | null>(null);
+    const [captchaProvider, setCaptchaProvider] = React.useState<"slp" | "upu" | null>(null);
     const [loadingCaptcha, setLoadingCaptcha] = React.useState(false);
     const [captchaCode, setCaptchaCode] = React.useState("");
     const [submittingSlp, setSubmittingSlp] = React.useState(false);
@@ -89,6 +107,7 @@ export default function HomeTrackingDrawerCard({
     const fetchSlpCaptcha = React.useCallback(async () => {
         setLoadingCaptcha(true);
         setSlpError(null);
+        setCaptchaProvider("slp");
         try {
             const res = await fetch("/api/track/slp/captcha", { cache: "no-store" });
             const data = (await res.json()) as SlpCaptchaApiResponse;
@@ -107,9 +126,31 @@ export default function HomeTrackingDrawerCard({
         }
     }, []);
 
-    // Automatically check COD database when a complete single domestic barcode is entered
+    const fetchUpuCaptcha = React.useCallback(async () => {
+        setLoadingCaptcha(true);
+        setSlpError(null);
+        setCaptchaProvider("upu");
+        try {
+            const res = await fetch("/api/track/upu/captcha", { cache: "no-store" });
+            const data = (await res.json()) as UpuCaptchaApiResponse;
+            if (!res.ok || !data.success || !data.image || !data.token) {
+                throw new Error(data.error || "Could not load UPU security code.");
+            }
+            setCaptchaImage(data.image);
+            setCaptchaToken(data.token);
+            setCaptchaCode("");
+        } catch (err) {
+            setCaptchaImage(null);
+            setCaptchaToken(null);
+            setSlpError(err instanceof Error ? err.message : "Failed to load UPU CAPTCHA.");
+        } finally {
+            setLoadingCaptcha(false);
+        }
+    }, []);
+
+    // Automatically check COD database (domestic) or pre-load UPU CAPTCHA (international/outbound UPU)
     React.useEffect(() => {
-        if (!isSingle || isIntl || primary.length < 11) {
+        if (!isSingle || primary.length < 11) {
             setLookupState("idle");
             setLiveResult(null);
             return;
@@ -125,8 +166,16 @@ export default function HomeTrackingDrawerCard({
             if (cached.state === "needs_slp") {
                 setLiveResult(null);
                 setLookupState("needs_slp");
-                if (!captchaImage && !loadingCaptcha) {
+                if ((!captchaImage || captchaProvider !== "slp") && !loadingCaptcha) {
                     void fetchSlpCaptcha();
+                }
+                return;
+            }
+            if (cached.state === "needs_upu") {
+                setLiveResult(null);
+                setLookupState("needs_upu");
+                if ((!captchaImage || captchaProvider !== "upu") && !loadingCaptcha) {
+                    void fetchUpuCaptcha();
                 }
                 return;
             }
@@ -138,6 +187,33 @@ export default function HomeTrackingDrawerCard({
             }
         }
 
+        // Reuse previously tracked UPU / SLP results saved in localStorage without re-prompting CAPTCHA
+        const saved = readResultFromLocalStorage(primary);
+        if (saved && (saved.service === "upu" || saved.service === "slp")) {
+            liveResultCache.set(primary, { state: "found", result: saved });
+            setLiveResult(saved);
+            setLookupState("found");
+            return;
+        }
+
+        // International or outbound UPU barcode -> built-in inline UPU Global Track & Trace CAPTCHA
+        if (isIntl) {
+            const timer = window.setTimeout(() => {
+                liveResultCache.set(primary, { state: "needs_upu" });
+                setLiveResult(null);
+                setStatusMessage(null);
+                setSlpError(null);
+                setCaptchaImage(null);
+                setCaptchaToken(null);
+                setLookupState("needs_upu");
+                void fetchUpuCaptcha();
+            }, 220);
+
+            return () => {
+                window.clearTimeout(timer);
+            };
+        }
+
         const controller = new AbortController();
         const timer = window.setTimeout(async () => {
             setLookupState("checking_cod");
@@ -145,7 +221,7 @@ export default function HomeTrackingDrawerCard({
             setSlpError(null);
 
             // If NA or BF (SLP-likely), pre-fetch CAPTCHA in parallel while still checking COD first
-            if (intent.classification === "slp_likely" && !captchaImage) {
+            if (intent.classification === "slp_likely" && (!captchaImage || captchaProvider !== "slp")) {
                 void fetchSlpCaptcha();
             }
 
@@ -175,7 +251,7 @@ export default function HomeTrackingDrawerCard({
                     liveResultCache.set(primary, { state: "needs_slp" });
                     setLiveResult(null);
                     setLookupState("needs_slp");
-                    if (!captchaImage && !loadingCaptcha) {
+                    if ((!captchaImage || captchaProvider !== "slp") && !loadingCaptcha) {
                         void fetchSlpCaptcha();
                     }
                 } else {
@@ -199,18 +275,20 @@ export default function HomeTrackingDrawerCard({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [primary, isSingle, isIntl, intent.classification]);
 
-    const handleVerifySlp = async (e: React.FormEvent) => {
+    const handleVerifyCaptcha = async (e: React.FormEvent) => {
         e.preventDefault();
         e.stopPropagation();
         const trimmed = captchaCode.trim();
         if (!trimmed || !captchaToken || submittingSlp) return;
 
+        const isUpuMode = lookupState === "needs_upu";
         triggerHaptic("medium");
         setSubmittingSlp(true);
         setSlpError(null);
 
         try {
-            const res = await fetch("/api/track/slp", {
+            const endpoint = isUpuMode ? "/api/track/upu" : "/api/track/slp";
+            const res = await fetch(endpoint, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -219,6 +297,39 @@ export default function HomeTrackingDrawerCard({
                     token: captchaToken,
                 }),
             });
+
+            if (isUpuMode) {
+                const data = (await res.json()) as UpuTrackApiResponse;
+                if (data.status === "invalid_captcha") {
+                    setSlpError("Invalid code — try again");
+                    if (data.nextCaptcha) {
+                        setCaptchaImage(data.nextCaptcha.image);
+                        setCaptchaToken(data.nextCaptcha.token);
+                        setCaptchaCode("");
+                    } else {
+                        await fetchUpuCaptcha();
+                    }
+                    return;
+                }
+                if (data.status === "error") {
+                    setSlpError(data.error || "Verification failed");
+                    return;
+                }
+                if (data.status === "ok" && data.result) {
+                    triggerHaptic("success");
+                    liveResultCache.set(primary, { state: "found", result: data.result });
+                    saveResultToLocalStorage(data.result);
+                    setLiveResult(data.result);
+                    setLookupState("found");
+                } else {
+                    const msg = data.warningMessage || "No record found";
+                    liveResultCache.set(primary, { state: "not_found", message: msg });
+                    setStatusMessage(msg);
+                    setLookupState("not_found");
+                }
+                return;
+            }
+
             const data = (await res.json()) as SlpTrackApiResponse;
 
             if (data.status === "invalid_captcha") {
@@ -253,16 +364,21 @@ export default function HomeTrackingDrawerCard({
 
     const isCodTheme =
         (liveResult?.service === "cod" || intent.classification === "cod_only") &&
-        lookupState !== "needs_slp";
+        lookupState !== "needs_slp" &&
+        lookupState !== "needs_upu";
+    const isUpuTheme =
+        liveResult?.service === "upu" || lookupState === "needs_upu" || isIntl;
 
     const shortServiceTag = liveResult
         ? liveResult.service === "cod"
             ? "COD"
-            : "SLP Courier"
+            : liveResult.service === "upu"
+              ? "UPU Global"
+              : "SLP Courier"
         : intent.classification === "cod_only"
             ? "COD"
             : isIntl
-                ? "International"
+                ? "UPU Global"
                 : intent.classification === "slp_likely"
                     ? "SLP Courier"
                     : "COD / SLP";
@@ -314,7 +430,7 @@ export default function HomeTrackingDrawerCard({
                 </div>
 
                 {/* Row 2: ONLY Latest Status (Left) + Full Details Button (Right) */}
-                {lookupState !== "needs_slp" && (
+                {lookupState !== "needs_slp" && lookupState !== "needs_upu" && (
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-dashed border-foreground/20">
                         {/* Left: Latest Status Only */}
                         <div className="min-w-0 flex items-center gap-1.5">
@@ -360,58 +476,79 @@ export default function HomeTrackingDrawerCard({
                             )}
                         </div>
 
-                        {/* Right: Full Details / Action Button */}
-                        {isIntl ? (
-                            <a
-                                href={getUpuTrackingUrl(primary)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() => onCloseDrawer()}
-                                className="tap shrink-0 inline-flex items-center gap-1 rounded-md border-2 border-foreground bg-[#1D4E9E] px-2.5 py-1 text-xs font-extrabold text-white shadow-[0_2px_0_0_hsl(var(--foreground))]"
-                            >
-                                <Globe className="h-3 w-3" />
-                                <span>UPU Track</span>
-                                <ExternalLink className="h-3 w-3" />
-                            </a>
-                        ) : (
-                            <Link
-                                href={intent.trackHref}
-                                data-testid="smart-tracking-open"
-                                onClick={() => onCloseDrawer()}
-                                className={cn(
-                                    "tap shrink-0 inline-flex items-center gap-1 rounded-md border-2 border-foreground px-3 py-1 text-xs font-extrabold shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95",
-                                    isCodTheme
-                                        ? "bg-[#15803D] text-white"
-                                        : "bg-primary text-primary-foreground"
-                                )}
-                            >
-                                <span>
-                                    {isSingle ? "Full Details" : `Track All (${intent.barcodes.length})`}
-                                </span>
-                                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                            </Link>
-                        )}
+                        {/* Right: Full Details / Action Button (always stays in-app!) */}
+                        <Link
+                            href={intent.trackHref}
+                            data-testid="smart-tracking-open"
+                            onClick={() => onCloseDrawer()}
+                            className={cn(
+                                "tap shrink-0 inline-flex items-center gap-1 rounded-md border-2 border-foreground px-3 py-1 text-xs font-extrabold shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95",
+                                isCodTheme
+                                    ? "bg-[#15803D] text-white"
+                                    : isUpuTheme
+                                      ? "bg-[#1D4E9E] text-white"
+                                      : "bg-primary text-primary-foreground"
+                            )}
+                        >
+                            {isUpuTheme && <Globe className="h-3 w-3 shrink-0" />}
+                            <span>
+                                {isSingle ? "Full Details" : `Track All (${intent.barcodes.length})`}
+                            </span>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                        </Link>
                     </div>
                 )}
 
-                {/* Row 2 (SLP Courier CAPTCHA Verification): Mobile-friendly compact prompt */}
-                {lookupState === "needs_slp" && (
+                {/* Row 2 (SLP Courier or UPU Global CAPTCHA Verification): Mobile-friendly compact prompt */}
+                {(lookupState === "needs_slp" || lookupState === "needs_upu") && (
                     <div
-                        data-testid="home-slp-captcha-box"
-                        className="rounded-lg border-[1.5px] border-foreground bg-secondary/20 p-2.5 space-y-2"
+                        data-testid={
+                            lookupState === "needs_upu"
+                                ? "home-upu-captcha-box"
+                                : "home-slp-captcha-box"
+                        }
+                        className={cn(
+                            "rounded-lg border-[1.5px] border-foreground p-2.5 space-y-2",
+                            lookupState === "needs_upu"
+                                ? "bg-[#1D4E9E]/10"
+                                : "bg-secondary/20"
+                        )}
                     >
                         <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-heading text-xs font-extrabold text-foreground">
-                                <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" strokeWidth={2.4} />
-                                <span>Verify CAPTCHA for SLP Courier status</span>
+                                {lookupState === "needs_upu" ? (
+                                    <Globe className="h-3.5 w-3.5 text-[#1D4E9E] dark:text-blue-300 shrink-0" strokeWidth={2.4} />
+                                ) : (
+                                    <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" strokeWidth={2.4} />
+                                )}
+                                <span>
+                                    {lookupState === "needs_upu"
+                                        ? "Verify CAPTCHA for UPU Global status"
+                                        : "Verify CAPTCHA for SLP Courier status"}
+                                </span>
                             </span>
-                            <Link
-                                href={intent.trackHref}
-                                onClick={() => onCloseDrawer()}
-                                className="shrink-0 font-mono text-[10px] font-bold text-primary hover:underline"
-                            >
-                                Full page →
-                            </Link>
+                            <div className="flex items-center gap-2 shrink-0">
+                                {lookupState === "needs_upu" && (
+                                    <a
+                                        href={getUpuTrackingUrl(primary)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => onCloseDrawer()}
+                                        className="font-mono text-[10px] font-bold text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5"
+                                        title="Open official UPU portal"
+                                    >
+                                        <span>UPU</span>
+                                        <ExternalLink className="h-2.5 w-2.5" />
+                                    </a>
+                                )}
+                                <Link
+                                    href={intent.trackHref}
+                                    onClick={() => onCloseDrawer()}
+                                    className="font-mono text-[10px] font-bold text-primary hover:underline"
+                                >
+                                    Full page →
+                                </Link>
+                            </div>
                         </div>
 
                         {slpError && (
@@ -431,7 +568,11 @@ export default function HomeTrackingDrawerCard({
                                         /* eslint-disable-next-line @next/next/no-img-element */
                                         <img
                                             src={captchaImage}
-                                            alt="SLP Courier CAPTCHA"
+                                            alt={
+                                                lookupState === "needs_upu"
+                                                    ? "UPU Global Track and Trace CAPTCHA"
+                                                    : "SLP Courier CAPTCHA"
+                                            }
                                             className="h-6 w-auto object-contain select-none contrast-125"
                                         />
                                     ) : (
@@ -445,7 +586,11 @@ export default function HomeTrackingDrawerCard({
                                         e.preventDefault();
                                         e.stopPropagation();
                                         triggerHaptic("light");
-                                        void fetchSlpCaptcha();
+                                        if (lookupState === "needs_upu") {
+                                            void fetchUpuCaptcha();
+                                        } else {
+                                            void fetchSlpCaptcha();
+                                        }
                                     }}
                                     disabled={loadingCaptcha || submittingSlp}
                                     className="tap inline-flex h-9 w-9 shrink-0 items-center justify-center rounded border-[1.5px] border-foreground bg-card text-foreground hover:bg-secondary/40 disabled:opacity-50"
@@ -464,11 +609,12 @@ export default function HomeTrackingDrawerCard({
                                         if (e.key === "Enter") {
                                             e.preventDefault();
                                             e.stopPropagation();
-                                            void handleVerifySlp(e);
+                                            void handleVerifyCaptcha(e);
                                         }
                                     }}
                                     placeholder="Code..."
                                     autoComplete="off"
+                                    autoCapitalize={lookupState === "needs_upu" ? "characters" : "none"}
                                     spellCheck={false}
                                     disabled={submittingSlp || loadingCaptcha || !captchaImage}
                                     className="h-9 min-w-0 flex-1 rounded border-[1.5px] border-foreground bg-card px-2.5 font-mono text-xs sm:text-sm font-extrabold tracking-widest text-foreground placeholder:font-sans placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:text-muted-foreground focus:outline-none"
@@ -476,9 +622,14 @@ export default function HomeTrackingDrawerCard({
 
                                 <button
                                     type="button"
-                                    onClick={(e) => void handleVerifySlp(e)}
+                                    onClick={(e) => void handleVerifyCaptcha(e)}
                                     disabled={submittingSlp || loadingCaptcha || !captchaImage || !captchaCode.trim()}
-                                    className="tap shrink-0 inline-flex h-9 items-center justify-center gap-1 rounded border-2 border-foreground bg-primary px-3 text-xs font-extrabold text-primary-foreground shadow-[0_1px_0_0_hsl(var(--foreground))] hover:opacity-95 disabled:opacity-50"
+                                    className={cn(
+                                        "tap shrink-0 inline-flex h-9 items-center justify-center gap-1 rounded border-2 border-foreground px-3 text-xs font-extrabold shadow-[0_1px_0_0_hsl(var(--foreground))] hover:opacity-95 disabled:opacity-50",
+                                        lookupState === "needs_upu"
+                                            ? "bg-[#1D4E9E] text-white"
+                                            : "bg-primary text-primary-foreground"
+                                    )}
                                 >
                                     {submittingSlp ? (
                                         <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 
-// Cache for 24 hours just like the main directory
-export const revalidate = 86400;
+// Cache for 7 days; office divisions rarely change
+export const revalidate = 604800;
 
 export async function GET() {
     if (!hasDatabaseUrl) {

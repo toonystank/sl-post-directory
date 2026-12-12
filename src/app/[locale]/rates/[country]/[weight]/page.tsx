@@ -17,7 +17,7 @@ import { safeJsonLd } from "@/lib/security";
 import CountryFlag from "@/components/brand/CountryFlag";
 import PostageCalculator from "@/components/PostageCalculator";
 
-export const revalidate = 86400;
+export const revalidate = 2592000;
 export const dynamicParams = true;
 
 export function generateStaticParams() {
