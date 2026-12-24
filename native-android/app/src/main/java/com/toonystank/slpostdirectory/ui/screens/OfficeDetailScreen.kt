@@ -48,6 +48,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.HolidaysEngine
@@ -152,6 +154,98 @@ fun OfficeDetailScreen(
                                 rotateDegrees = -10f,
                                 toneRed = true,
                             )
+                        }
+
+                        // Controlling Office quick link inside the hero stamp card
+                        if (office.controllingName.isNotBlank()) {
+                            val canOpenControlling = office.controllingSlug.isNotBlank()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.muted.copy(alpha = 0.55f))
+                                    .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (canOpenControlling) {
+                                            Modifier.clickable {
+                                                officeRepo.getBySlug(office.controllingSlug)?.let(onOpenOffice)
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AccountBalance,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (strings.code == "en") strings.controlledBy.uppercase() else strings.controlledBy,
+                                        color = colors.mutedForeground,
+                                        fontFamily = if (strings.code == "en") FontFamily.Monospace else FontFamily.SansSerif,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = if (strings.code == "en") 0.8.sp else 0.sp,
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = office.controllingName,
+                                            color = colors.foreground,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            textDecoration = if (canOpenControlling) TextDecoration.Underline else TextDecoration.None,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (office.controllingShortCode.isNotBlank()) {
+                                            Text(
+                                                text = office.controllingShortCode,
+                                                color = colors.foreground,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(colors.card)
+                                                    .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (office.controllingCode.isNotBlank()) {
+                                        Text(
+                                            text = office.controllingCode,
+                                            color = colors.mutedForeground,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    if (canOpenControlling) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = colors.mutedForeground,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         // Large Copyable Postcode Box

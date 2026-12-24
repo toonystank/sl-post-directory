@@ -662,26 +662,28 @@ export default async function OfficeDetails({
                                 </p>
 
                                 {/* Operational Quick Badges: Delivery + Short Code */}
-                                <div className="mt-3 flex flex-wrap items-center gap-2">
-                                    {isDeliveryOffice && (
-                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                            {t("deliveryOffice")}
-                                        </span>
-                                    )}
-                                    {isNonDeliveryOffice && (
-                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-700/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-900 dark:text-amber-300">
-                                            <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                            {t("nonDeliveryOffice")}
-                                        </span>
-                                    )}
-                                    {shortCode && (
-                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-foreground/40 bg-card px-2.5 py-1 font-mono text-xs font-bold">
-                                            <span>{t("shortCodeLabel")}: {shortCode}</span>
-                                            <CopyButton text={shortCode} />
-                                        </span>
-                                    )}
-                                </div>
+                                {(isDeliveryOffice || isNonDeliveryOffice || shortCode) && (
+                                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                                        {isDeliveryOffice && (
+                                            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-700/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                                {t("deliveryOffice")}
+                                            </span>
+                                        )}
+                                        {isNonDeliveryOffice && (
+                                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-700/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-900 dark:text-amber-300">
+                                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                                {t("nonDeliveryOffice")}
+                                            </span>
+                                        )}
+                                        {shortCode && (
+                                            <span className="inline-flex items-center gap-1.5 rounded-full border border-foreground/40 bg-card px-2.5 py-1 font-mono text-xs font-bold">
+                                                <span>{t("shortCodeLabel")}: {shortCode}</span>
+                                                <CopyButton text={shortCode} />
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                             {normalizedCode && (
                                 <>
@@ -705,6 +707,40 @@ export default async function OfficeDetails({
                                 </>
                             )}
                         </div>
+
+                        {controllingOffice && (
+                            <div className="mt-4 border-t border-dashed border-foreground/25 pt-3.5">
+                                <Link
+                                    href={`/office/${controllingOffice.slug}`}
+                                    className="tap group flex min-h-11 items-center justify-between gap-3 rounded-md border border-foreground/25 bg-card/85 px-3 py-2 transition-colors hover:border-primary/60 hover:bg-card"
+                                >
+                                    <span className="flex items-center gap-2.5 min-w-0">
+                                        <Building2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                                        <span className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                                            <span className="label-mono text-[10px] leading-tight shrink-0">
+                                                {t("controlledBy")}
+                                            </span>
+                                            <span className="flex items-center gap-1.5 min-w-0">
+                                                <span className="font-bold text-sm text-foreground truncate group-hover:text-primary underline decoration-foreground/30 underline-offset-4 group-hover:decoration-primary">
+                                                    {controllingOffice.name}
+                                                </span>
+                                                {controllingOffice.shortCode && (
+                                                    <span className="rounded border border-foreground/25 bg-muted px-1.5 py-0.5 font-mono text-[10px] font-bold shrink-0">
+                                                        {controllingOffice.shortCode}
+                                                    </span>
+                                                )}
+                                            </span>
+                                        </span>
+                                    </span>
+                                    <span className="flex items-center gap-1.5 shrink-0 font-mono text-xs font-semibold text-muted-foreground group-hover:text-primary">
+                                        {controllingOffice.postalCode && (
+                                            <span>{controllingOffice.postalCode}</span>
+                                        )}
+                                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                                    </span>
+                                </Link>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>
