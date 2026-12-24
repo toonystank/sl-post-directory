@@ -47,7 +47,8 @@
     "smartSearchDirectoryFor": "\"{query}\" தபால் நிலையங்களைத் தேடு →",
     "smartMatched": "\"{token}\" பொருந்தியது",
     "smartPreviewRoute": "அஞ்சல் வழி முன்னோட்டம்",
-    "smartOpenRoute": "வழியைத் திற: {from} → {to}"
+    "smartOpenRoute": "வழியைத் திற: {from} → {to}",
+    "smartBezelHint": "குறியீடு · கட்டணம் · தடம் · OCR"
   },
   "Filters": {
     "alphabetical": "முதல் எழுத்து",

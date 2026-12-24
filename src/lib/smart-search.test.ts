@@ -105,6 +105,19 @@ test("parseSmartSearchIntent detects COD and domestic weight+service queries, an
     assert.equal(parseSmartSearchIntent("Nuwara Eliya", "en"), null);
     assert.equal(parseSmartSearchIntent("22200", "en"), null);
     assert.equal(parseSmartSearchIntent("Kandy GPO", "en"), null);
+
+    // Smart tool keywords ("rates", "postage", "ems", "track", "holidays", "news") resolve to tool intents
+    const ratesIntent = parseSmartSearchIntent("postage rates", "en");
+    assert.ok(ratesIntent && ratesIntent.kind === "tool" && ratesIntent.toolId === "rates");
+
+    const intlTool = parseSmartSearchIntent("ems", "en");
+    assert.ok(intlTool && intlTool.kind === "tool" && intlTool.toolId === "international");
+
+    const trackTool = parseSmartSearchIntent("track parcel", "en");
+    assert.ok(trackTool && trackTool.kind === "tool" && trackTool.toolId === "track");
+
+    const holidayTool = parseSmartSearchIntent("holidays", "en");
+    assert.ok(holidayTool && holidayTool.kind === "tool" && holidayTool.toolId === "holidays");
 });
 
 test("getSearchCyclingExamples returns rich localized cycling examples including live tracking", () => {

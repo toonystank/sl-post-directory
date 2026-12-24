@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useId, useMemo } from "react";
+import { memo, useState, useEffect, useId, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { m, AnimatePresence } from "motion/react";
 import {
@@ -142,7 +142,7 @@ function formatCompactAmount(amount: number): string {
  * - Selected tiles get a crisp high-contrast outer ring and white check badge.
  * - Unavailable or overweight tiles cleanly desaturate with a subtle status badge.
  */
-function ServiceCard({
+const ServiceCard = memo(function ServiceCard({
     serviceId,
     name,
     selected,
@@ -252,7 +252,7 @@ function ServiceCard({
                 boxShadow: "0 3px 0 0 var(--cl)",
             }}
             className={cn(
-                "svc tap relative flex flex-col justify-between overflow-hidden rounded-[16px] border border-white/20 px-2.5 py-2 text-left text-white transition-all min-h-[78px] md:min-h-[90px]",
+                "svc tap relative flex flex-col justify-between overflow-hidden rounded-[16px] border border-white/20 px-2.5 py-2 text-left text-white transition-transform min-h-[78px] md:min-h-[90px]",
                 selected &&
                     "ring-2 ring-foreground ring-offset-2 ring-offset-background"
             )}
@@ -340,7 +340,7 @@ function ServiceCard({
             </div>
         </m.button>
     );
-}
+});
 
 export interface PostageCalculatorProps {
     initialMode?: Destination;
@@ -968,10 +968,20 @@ export default function PostageCalculator({
         <form
             onSubmit={(e) => e.preventDefault()}
             aria-label={tc("formAriaLabel")}
-            className="w-full flex flex-col gap-1.5 md:gap-3 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start"
+            className={cn(
+                "w-full flex flex-col gap-1.5 md:gap-3",
+                destination === "cod"
+                    ? "lg:max-w-2xl lg:mx-auto"
+                    : "lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start"
+            )}
         >
-            {/* Left Workbench Column on Desktop: Mode Segmented Control + Pinned Hero Price Receipt + Input Card */}
-            <div className="contents lg:flex lg:flex-col lg:col-span-5 lg:gap-3.5">
+            {/* Left Workbench Column on Desktop: Mode Segmented Control + Pinned Receipt / Top COD Card + Input Card */}
+            <div
+                className={cn(
+                    "contents",
+                    destination !== "cod" && "lg:flex lg:flex-col lg:col-span-5 lg:gap-3.5"
+                )}
+            >
                 {/* 1. Compact Segmented Mode Control */}
                 <fieldset className="contents">
                     <legend className="sr-only">{tc("modeLabel")}</legend>
@@ -1016,7 +1026,96 @@ export default function PostageCalculator({
                     </div>
                 </fieldset>
 
-                {/* 2. Collapsible Receipt & Info Card (collapsed by default, hides price until expanded) */}
+                {/* 2. Top Summary Slot: Compact Green COD Fee Breakdown (COD) OR Collapsible Receipt Card (Intl/Local) */}
+                {destination === "cod" ? (
+                    <div
+                        data-testid="live-receipt-banner"
+                        data-active-service="cod"
+                        style={serviceStyle(activeColor)}
+                        className="svc w-full space-y-1.5"
+                    >
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            className="rounded-2xl bg-[#15803D] px-3 py-2.5 text-white shadow-[0_3px_0_0_#0D5327] border border-white/15"
+                        >
+                            {/* Compact Top Row: Title + Tier left | Total Postage & Fees right */}
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20">
+                                        <Banknote className="h-4 w-4" strokeWidth={2.3} aria-hidden="true" />
+                                    </span>
+                                    <div className="min-w-0">
+                                        <div className="text-xs sm:text-[13px] font-black leading-tight truncate">
+                                            {tc("step3CodTitle")}
+                                        </div>
+                                        <div className="font-mono text-[10px] text-white/80 truncate tabular-nums">
+                                            {codResult.error
+                                                ? codResult.error
+                                                : `${weightGrams > 0 ? formatWeightLabel(weightGrams) : "0g"} · ${tc("collectAmount", { amount: collectAmountNum.toLocaleString() })}`}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                    <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/75 leading-none">
+                                        {tc("total")}
+                                    </span>
+                                    <span
+                                        data-testid="banner-total-price"
+                                        className="block font-mono text-base sm:text-lg font-black tabular-nums leading-tight mt-0.5"
+                                    >
+                                        {codResult.error ? "—" : formatCurrencyAmount(codResult.totalCost, currency, lkrPerUsd)}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Compact 3-Item Fee Strip */}
+                            <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
+                                <div className="rounded-lg bg-black/15 px-1.5 py-1">
+                                    <span className="block font-mono text-[9px] uppercase tracking-wide text-white/75 truncate">
+                                        {tc("slpCourier")}
+                                    </span>
+                                    <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums leading-tight mt-0.5">
+                                        {codResult.error ? "—" : formatCurrencyAmount(codResult.courierFee, currency, lkrPerUsd)}
+                                    </span>
+                                </div>
+                                <div className="rounded-lg bg-black/15 px-1.5 py-1">
+                                    <span className="block font-mono text-[9px] uppercase tracking-wide text-white/75 truncate">
+                                        {tc("pmtMoFee")}
+                                    </span>
+                                    <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums leading-tight mt-0.5">
+                                        {codResult.error ? "—" : formatCurrencyAmount(codResult.moneyOrderFee, currency, lkrPerUsd)}
+                                    </span>
+                                </div>
+                                <div className="rounded-lg bg-black/15 px-1.5 py-1">
+                                    <span className="block font-mono text-[9px] uppercase tracking-wide text-white/75 truncate">
+                                        {tc("codService")}
+                                    </span>
+                                    <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums leading-tight mt-0.5">
+                                        {codResult.error ? "—" : formatCurrencyAmount(codResult.codServiceFee, currency, lkrPerUsd)}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Compact Net Remittance Summary Strip */}
+                            <div className="mt-2 pt-1.5 border-t border-white/20 flex items-center justify-between gap-2">
+                                <span className="text-[11px] sm:text-xs font-bold text-white/90 truncate">
+                                    {tc("netPayoutShort")}
+                                </span>
+                                <span className="rounded-lg bg-white/20 px-2 py-0.5 font-mono text-xs sm:text-sm font-black text-white tabular-nums shrink-0">
+                                    {codResult.error ? "—" : formatCurrencyAmount(codResult.netRemittance, currency, lkrPerUsd)}
+                                </span>
+                            </div>
+                        </div>
+
+                        {codResult.subPostOfficeWarning && !codResult.error && (
+                            <p className="flex items-start gap-1.5 rounded-xl border border-secondary bg-secondary/20 px-2.5 py-1.5 text-[11px] md:text-xs text-foreground leading-snug">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" aria-hidden="true" />
+                                <span>{tc("subPoWarning")}</span>
+                            </p>
+                        )}
+                    </div>
+                ) : (
                 <div
                     data-testid="live-receipt-banner"
                     data-active-service={activeServiceKey}
@@ -1218,6 +1317,7 @@ export default function PostageCalculator({
                         )}
                     </AnimatePresence>
                 </div>
+                )}
 
                 {/* 3. Unified Compact Input Card: Full-Width Country Selector (Intl) / Amount (COD) + Editable Weight Bar */}
                 <div className="rounded-2xl border border-border md:border-[1.5px] md:border-foreground bg-card p-2 md:p-3.5 shadow-[var(--shadow-elev-1)] space-y-1.5">
@@ -1472,6 +1572,7 @@ export default function PostageCalculator({
             </div>
 
             {/* Right Workbench Column on Desktop: Parcel Type Header (with Air | Sea Toggle!) + Color-Coded Service Tiles */}
+            {destination !== "cod" && (
             <div className="contents lg:flex lg:flex-col lg:col-span-7 lg:gap-4">
                 {/* 4A. Domestic Mode: Service Grid + Add-ons */}
                 {destination === "domestic" && (
@@ -1601,70 +1702,6 @@ export default function PostageCalculator({
                                 </label>
                             </div>
                         </div>
-                    </div>
-                )}
-
-                {/* 4B. COD Mode: Money-Green Breakdown Card */}
-                {destination === "cod" && (
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between px-0.5">
-                            <span className="font-mono text-[10.5px] md:text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                                {tc("step3CodTitle")}
-                            </span>
-                        </div>
-
-                        <div className="rounded-[18px] bg-[#15803D] p-3.5 text-white shadow-[0_3px_0_0_#0D5327] ring-2 ring-foreground ring-offset-2 ring-offset-background">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/20">
-                                        <Banknote className="h-4.5 w-4.5" strokeWidth={2.2} aria-hidden="true" />
-                                    </span>
-                                    <div className="min-w-0">
-                                        <div className="text-sm font-black leading-tight truncate">{tc("codTitle")}</div>
-                                        <div className="text-[11px] text-white/85 truncate">{activeTagline.cardHint}</div>
-                                    </div>
-                                </div>
-                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[#15803D]">
-                                    <Check className="h-3 w-3" strokeWidth={3.2} aria-hidden="true" />
-                                </span>
-                            </div>
-
-                            <div className="mt-3 pt-2.5 border-t border-white/25 grid grid-cols-3 gap-2 text-center">
-                                <div className="rounded-xl bg-black/15 px-2 py-1.5">
-                                    <span className="block font-mono text-[9.5px] uppercase tracking-wider text-white/75 truncate">
-                                        {tc("slpCourier")}
-                                    </span>
-                                    <span className="block font-mono text-xs sm:text-sm font-extrabold mt-0.5 tabular-nums">
-                                        {codResult.error ? "—" : formatCurrencyAmount(codResult.courierFee, currency, lkrPerUsd)}
-                                    </span>
-                                </div>
-                                <div className="rounded-xl bg-black/15 px-2 py-1.5">
-                                    <span className="block font-mono text-[9.5px] uppercase tracking-wider text-white/75 truncate">
-                                        {tc("pmtMoFee")} + {tc("codService")}
-                                    </span>
-                                    <span className="block font-mono text-xs sm:text-sm font-extrabold mt-0.5 tabular-nums">
-                                        {codResult.error
-                                            ? "—"
-                                            : formatCurrencyAmount(codResult.moneyOrderFee + codResult.codServiceFee, currency, lkrPerUsd)}
-                                    </span>
-                                </div>
-                                <div className="rounded-xl bg-white/20 px-2 py-1.5">
-                                    <span className="block font-mono text-[9.5px] uppercase tracking-wider text-white/90 truncate">
-                                        {tc("netPayoutShort")}
-                                    </span>
-                                    <span className="block font-mono text-xs sm:text-sm font-black mt-0.5 tabular-nums">
-                                        {codResult.error ? "—" : formatCurrencyAmount(codResult.netRemittance, currency, lkrPerUsd)}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {codResult.subPostOfficeWarning && !codResult.error && (
-                            <p className="flex items-start gap-1.5 rounded-xl border border-secondary bg-secondary/20 px-3 py-2 text-[11px] md:text-xs text-foreground leading-snug">
-                                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" aria-hidden="true" />
-                                <span>{tc("subPoWarning")}</span>
-                            </p>
-                        )}
                     </div>
                 )}
 
@@ -1847,6 +1884,7 @@ export default function PostageCalculator({
                     </div>
                 )}
             </div>
+            )}
 
             {/* 5. Compact 1-line Mobile Reference Footer */}
             <p className="md:hidden text-center font-mono text-[10px] text-muted-foreground pt-1">

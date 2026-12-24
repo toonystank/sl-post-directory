@@ -633,6 +633,64 @@ export function predictSearchCompletion({
     }
 
     // ------------------------------------------------------------------
+    // 6b. General Rates / Postage / International / Track Keyword Predictions
+    // ------------------------------------------------------------------
+    if (/^(rates?|postage(\s+rates?)?|tariffs?|calculat\w*|shipping|prices?|costs?|fees?)$/i.test(lower)) {
+        return {
+            ghostSuffix: endsWithSpace ? "UK 500g" : " UK 500g",
+            ghostAcceptDraft: "UK 500g",
+            isBulkHint: false,
+            bulkExampleCode: null,
+            bulkHintLabel: null,
+            chips: [
+                { id: "rt-uk", label: "UK 500g", meta: "Intl", applyKind: "replace_draft", value: "UK 500g", primary: true },
+                { id: "rt-usa", label: "USA 1kg", meta: "Intl", applyKind: "replace_draft", value: "USA 1kg" },
+                { id: "rt-cod", label: "COD 5000 1kg", meta: "COD", applyKind: "replace_draft", value: "COD 5000 1kg" },
+                { id: "rt-local", label: "Local 500g", meta: "Local", applyKind: "replace_draft", value: "Local 500g" },
+                { id: "rt-tw", label: "Taiwan 5kg", meta: "Intl", applyKind: "replace_draft", value: "Taiwan 5kg" },
+            ],
+            trackingCount: 0,
+            isTrackingMode: false,
+        };
+    }
+
+    if (/^(international|overseas|abroad|foreign|ems|air\s*mail|airmail|sea\s*mail|seamail)$/i.test(lower)) {
+        return {
+            ghostSuffix: endsWithSpace ? "UK 500g" : " UK 500g",
+            ghostAcceptDraft: `${trimmed} UK 500g`,
+            isBulkHint: false,
+            bulkExampleCode: null,
+            bulkHintLabel: null,
+            chips: [
+                { id: "in-uk", label: "UK 500g", applyKind: "replace_draft", value: "UK 500g", primary: true },
+                { id: "in-usa", label: "USA 1kg", applyKind: "replace_draft", value: "USA 1kg" },
+                { id: "in-au", label: "Australia 2kg", applyKind: "replace_draft", value: "Australia 2kg" },
+                { id: "in-ae", label: "Dubai 1kg", applyKind: "replace_draft", value: "Dubai 1kg" },
+                { id: "in-tw", label: "Taiwan 5kg", applyKind: "replace_draft", value: "Taiwan 5kg" },
+            ],
+            trackingCount: 0,
+            isTrackingMode: false,
+        };
+    }
+
+    if (/^(track\w*|barcode|parcel\s+status)$/i.test(lower)) {
+        return {
+            ghostSuffix: endsWithSpace ? "BD070817564LK" : " BD070817564LK",
+            ghostAcceptDraft: "BD070817564LK",
+            isBulkHint: false,
+            bulkExampleCode: null,
+            bulkHintLabel: null,
+            chips: [
+                { id: "tr-cod", label: "BD070817564LK", meta: "COD", applyKind: "replace_draft", value: "BD070817564LK", primary: true },
+                { id: "tr-slp", label: "NA055922175LK", meta: "SLP", applyKind: "replace_draft", value: "NA055922175LK" },
+                { id: "tr-upu", label: "LA001271923LK", meta: "UPU", applyKind: "replace_draft", value: "LA001271923LK" },
+            ],
+            trackingCount: 0,
+            isTrackingMode: false,
+        };
+    }
+
+    // ------------------------------------------------------------------
     // 7. Post Office Prefix & Country Prefix Inline Word Completion
     // ------------------------------------------------------------------
     const exactOfficePrefix = officeSuggestions.find(

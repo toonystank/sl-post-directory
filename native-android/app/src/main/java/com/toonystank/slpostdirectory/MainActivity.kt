@@ -1,0 +1,482 @@
+package com.toonystank.slpostdirectory
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
+import com.toonystank.slpostdirectory.ui.theme.rememberPerformanceConfig
+import kotlinx.coroutines.delay
+import com.toonystank.slpostdirectory.data.AppPreferences
+import com.toonystank.slpostdirectory.data.GuideArticle
+import com.toonystank.slpostdirectory.data.NewsRepository
+import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.PostOfficeRecord
+import com.toonystank.slpostdirectory.data.RatesAssetBundle
+import com.toonystank.slpostdirectory.data.RatesEngine
+import com.toonystank.slpostdirectory.data.TrackingApiClient
+import com.toonystank.slpostdirectory.data.TrackingHistoryEntry
+import com.toonystank.slpostdirectory.i18n.LocalAppStrings
+import com.toonystank.slpostdirectory.i18n.stringsForLocale
+import com.toonystank.slpostdirectory.ui.components.AppTab
+import com.toonystank.slpostdirectory.ui.components.MobileBottomTabBar
+import com.toonystank.slpostdirectory.ui.components.MobileTopAppBar
+import com.toonystank.slpostdirectory.ui.components.MoreBottomSheet
+import com.toonystank.slpostdirectory.ui.screens.BrowseScreen
+import com.toonystank.slpostdirectory.ui.screens.CalculatorScreen
+import com.toonystank.slpostdirectory.ui.screens.GuideDetailScreen
+import com.toonystank.slpostdirectory.ui.screens.HomeScreen
+import com.toonystank.slpostdirectory.ui.screens.NewsScreen
+import com.toonystank.slpostdirectory.ui.screens.OfficeDetailScreen
+import com.toonystank.slpostdirectory.ui.screens.ScannerScreen
+import com.toonystank.slpostdirectory.ui.screens.TrackScreen
+import com.toonystank.slpostdirectory.ui.theme.LankaPostTheme
+import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+
+        val prefs = AppPreferences(applicationContext)
+        val officeRepo = OfficeRepository(applicationContext)
+        val ratesEngine = RatesEngine(applicationContext)
+        val trackingApi = TrackingApiClient { prefs.getApiBaseUrl() }
+        val newsRepo = NewsRepository(applicationContext) { prefs.getApiBaseUrl() }
+
+        enableEdgeToEdge()
+
+        setContent {
+            LankaPostRootApp(
+                prefs = prefs,
+                officeRepo = officeRepo,
+                ratesEngine = ratesEngine,
+                trackingApi = trackingApi,
+                newsRepo = newsRepo,
+                onThemeChanged = { dark ->
+                    enableEdgeToEdge(
+                        statusBarStyle = if (dark) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
+                        navigationBarStyle = if (dark) {
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        },
+                    )
+                },
+            )
+        }
+    }
+}
+
+private val TERMINAL_TRACK_STATUSES = setOf("delivered", "settled", "returned", "not_found", "error")
+
+@Composable
+private fun LankaPostRootApp(
+    prefs: AppPreferences,
+    officeRepo: OfficeRepository,
+    ratesEngine: RatesEngine,
+    trackingApi: TrackingApiClient,
+    newsRepo: NewsRepository,
+    onThemeChanged: (Boolean) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+
+    var themeMode by remember { mutableStateOf(prefs.getThemeMode()) }
+    var locale by remember { mutableStateOf(prefs.getLocale()) }
+    var currency by remember { mutableStateOf(prefs.getCurrency()) }
+    var lkrPerUsd by remember { mutableDoubleStateOf(prefs.getLkrPerUsd()) }
+    var apiBaseUrl by remember { mutableStateOf(prefs.getApiBaseUrl()) }
+
+    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var officeStack by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
+    var activeGuide by remember { mutableStateOf<GuideArticle?>(null) }
+    var moreSheetOpen by remember { mutableStateOf(false) }
+    var scannerOpen by remember { mutableStateOf(false) }
+
+    // Cross-tab handoff parameters
+    var pendingCalcMode by remember { mutableStateOf("") }
+    var pendingCalcCountry by remember { mutableStateOf<String?>(null) }
+    var pendingCalcWeight by remember { mutableStateOf<Int?>(null) }
+    var pendingCalcCodAmount by remember { mutableStateOf<Int?>(null) }
+    var pendingBrowseQuery by remember { mutableStateOf("") }
+    var pendingBrowseDivision by remember { mutableStateOf<String?>(null) }
+    var pendingBrowse24h by remember { mutableStateOf(false) }
+    var pendingTrackQuery by remember { mutableStateOf<String?>(null) }
+
+    // Offline + Online Data States
+    var officesLoaded by remember { mutableStateOf(false) }
+    var totalOffices by remember { mutableStateOf(4036) }
+    var divisions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var ratesBundle by remember { mutableStateOf<RatesAssetBundle?>(null) }
+    var guides by remember { mutableStateOf<List<GuideArticle>>(emptyList()) }
+    var refreshingNews by remember { mutableStateOf(false) }
+    var trackingHistory by remember { mutableStateOf(prefs.getTrackingHistory()) }
+    var searchHistory by remember { mutableStateOf(prefs.getSearchHistory()) }
+
+    val systemDark = isSystemInDarkTheme()
+    val effectiveDark = when (themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> systemDark
+    }
+    LaunchedEffect(effectiveDark) {
+        onThemeChanged(effectiveDark)
+    }
+
+    // Load lightweight assets immediately; yield briefly before parsing 2.57MB offices.json so first frame renders instantly on older devices
+    LaunchedEffect(Unit) {
+        launch {
+            ratesBundle = ratesEngine.loadBundle()
+        }
+        launch {
+            guides = newsRepo.loadBundledGuides()
+            guides = newsRepo.fetchLiveAndMerged()
+        }
+        launch {
+            delay(120)
+            val loaded = officeRepo.loadOffices()
+            totalOffices = loaded.size
+            divisions = officeRepo.getDivisions()
+            officesLoaded = true
+        }
+        launch {
+            delay(350)
+            trackingApi.fetchExchangeRate()?.let { rate ->
+                lkrPerUsd = rate
+                prefs.setLkrPerUsd(rate)
+            }
+        }
+    }
+
+    val activeParcel = remember(trackingHistory) {
+        trackingHistory.firstOrNull { !TERMINAL_TRACK_STATUSES.contains(it.statusCategory) }
+            ?: trackingHistory.firstOrNull()
+    }
+    val hasActiveParcel = remember(trackingHistory) {
+        trackingHistory.any { !TERMINAL_TRACK_STATUSES.contains(it.statusCategory) }
+    }
+
+    val isSubPage = officeStack.isNotEmpty() || activeGuide != null
+    val subPageTitle = when {
+        officeStack.isNotEmpty() -> officeStack.last().name
+        activeGuide != null -> "Postal Dispatch"
+        else -> ""
+    }
+
+    // Native Android Back gesture handling
+    BackHandler(enabled = scannerOpen || moreSheetOpen || isSubPage || currentTab != AppTab.HOME) {
+        when {
+            scannerOpen -> scannerOpen = false
+            moreSheetOpen -> moreSheetOpen = false
+            officeStack.isNotEmpty() -> officeStack = officeStack.dropLast(1)
+            activeGuide != null -> activeGuide = null
+            currentTab != AppTab.HOME -> currentTab = AppTab.HOME
+        }
+    }
+
+    val perf = rememberPerformanceConfig()
+    val saveableStateHolder = rememberSaveableStateHolder()
+
+    LankaPostTheme(themeMode = themeMode) {
+        CompositionLocalProvider(
+            LocalAppStrings provides stringsForLocale(locale),
+            LocalPerformanceConfig provides perf,
+        ) {
+            val colors = LocalLankaPostColors.current
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    MobileTopAppBar(
+                        currentTab = currentTab,
+                        isSubPage = isSubPage,
+                        subPageTitle = subPageTitle,
+                        currency = currency,
+                        onBack = {
+                            if (officeStack.isNotEmpty()) officeStack = officeStack.dropLast(1)
+                            else if (activeGuide != null) activeGuide = null
+                        },
+                        onLogoClick = {
+                            officeStack = emptyList()
+                            activeGuide = null
+                            currentTab = AppTab.HOME
+                        },
+                        onToggleCurrency = {
+                            currency = if (currency == "LKR") "USD" else "LKR"
+                            prefs.setCurrency(currency)
+                        },
+                        onCycleLocale = {
+                            locale = when (locale) {
+                                "en" -> "si"
+                                "si" -> "ta"
+                                else -> "en"
+                            }
+                            prefs.setLocale(locale)
+                        },
+                        onOpenMore = { moreSheetOpen = true },
+                    )
+
+                    val routeKey = when {
+                        officeStack.isNotEmpty() -> "office:${officeStack.last().slug}"
+                        activeGuide != null -> "guide:${activeGuide!!.slug}"
+                        else -> "tab:${currentTab.name}"
+                    }
+
+                    val fadeMs = perf.routeFadeMs
+                    AnimatedContent(
+                        targetState = routeKey,
+                        transitionSpec = {
+                            if (fadeMs <= 0) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                fadeIn(tween(fadeMs, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween((fadeMs * 0.75f).toInt(), easing = FastOutSlowInEasing))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "mainRouteTransition",
+                    ) { targetRoute ->
+                        saveableStateHolder.SaveableStateProvider(targetRoute) {
+                            when {
+                                targetRoute.startsWith("office:") && officeStack.isNotEmpty() -> {
+                                    OfficeDetailScreen(
+                                        office = officeStack.last(),
+                                        officeRepo = officeRepo,
+                                        onOpenOffice = { next -> officeStack = officeStack + next },
+                                        onOpenDivision = { div ->
+                                            officeStack = emptyList()
+                                            pendingBrowseQuery = ""
+                                            pendingBrowseDivision = div
+                                            currentTab = AppTab.BROWSE
+                                        },
+                                    )
+                                }
+                                targetRoute.startsWith("guide:") && activeGuide != null -> {
+                                    GuideDetailScreen(
+                                        article = activeGuide!!,
+                                        apiBaseUrl = apiBaseUrl,
+                                    )
+                                }
+                                targetRoute == "tab:${AppTab.HOME.name}" -> {
+                                    HomeScreen(
+                                        officeRepo = officeRepo,
+                                        ratesEngine = ratesEngine,
+                                        officesLoaded = officesLoaded,
+                                        totalOffices = totalOffices,
+                                        divisions = divisions,
+                                        latestGuides = guides,
+                                        activeParcel = activeParcel,
+                                        searchHistory = searchHistory,
+                                        currency = currency,
+                                        lkrPerUsd = lkrPerUsd,
+                                        onAddSearchHistory = { term -> searchHistory = prefs.addSearchHistory(term) },
+                                        onRemoveSearchHistory = { term -> searchHistory = prefs.removeSearchHistory(term) },
+                                        onOpenCalculator = { mode, country, weight, codAmt ->
+                                            pendingCalcMode = mode
+                                            pendingCalcCountry = country
+                                            pendingCalcWeight = weight
+                                            pendingCalcCodAmount = codAmt
+                                            currentTab = AppTab.RATES
+                                        },
+                                        onOpenBrowse = { q, div, only24h ->
+                                            pendingBrowseQuery = q
+                                            pendingBrowseDivision = div
+                                            pendingBrowse24h = only24h
+                                            currentTab = AppTab.BROWSE
+                                        },
+                                        onOpenOffice = { office -> officeStack = listOf(office) },
+                                        onOpenTrack = { q ->
+                                            pendingTrackQuery = q
+                                            currentTab = AppTab.TRACK
+                                        },
+                                        onOpenScanner = { scannerOpen = true },
+                                        onOpenNews = { currentTab = AppTab.NEWS },
+                                        onOpenGuide = { g -> activeGuide = g },
+                                    )
+                                }
+                                targetRoute == "tab:${AppTab.RATES.name}" -> {
+                                    CalculatorScreen(
+                                        ratesEngine = ratesEngine,
+                                        ratesBundle = ratesBundle,
+                                        currency = currency,
+                                        lkrPerUsd = lkrPerUsd,
+                                        initialMode = pendingCalcMode,
+                                        initialCountryCode = pendingCalcCountry,
+                                        initialWeightGrams = pendingCalcWeight,
+                                        initialCodAmount = pendingCalcCodAmount,
+                                        onConsumeInitialArgs = {
+                                            pendingCalcMode = ""
+                                            pendingCalcCountry = null
+                                            pendingCalcWeight = null
+                                            pendingCalcCodAmount = null
+                                        },
+                                    )
+                                }
+                                targetRoute == "tab:${AppTab.BROWSE.name}" -> {
+                                    BrowseScreen(
+                                        officeRepo = officeRepo,
+                                        officesLoaded = officesLoaded,
+                                        initialQuery = pendingBrowseQuery,
+                                        initialDivision = pendingBrowseDivision,
+                                        initialOnly24Hour = pendingBrowse24h,
+                                        onOpenOffice = { office -> officeStack = listOf(office) },
+                                        onConsumeInitialFilters = {
+                                            pendingBrowseQuery = ""
+                                            pendingBrowseDivision = null
+                                            pendingBrowse24h = false
+                                        },
+                                    )
+                                }
+                                targetRoute == "tab:${AppTab.TRACK.name}" -> {
+                                    TrackScreen(
+                                        trackingApi = trackingApi,
+                                        officeRepo = officeRepo,
+                                        history = trackingHistory,
+                                        initialQuery = pendingTrackQuery,
+                                        onSaveResultsToHistory = { newResults ->
+                                            val byCode = LinkedHashMap<String, TrackingHistoryEntry>()
+                                            newResults.forEach { r ->
+                                                byCode[r.barcode] = TrackingHistoryEntry(
+                                                    barcode = r.barcode,
+                                                    service = r.service,
+                                                    statusLabel = r.statusLabel,
+                                                    statusCategory = r.statusCategory,
+                                                    checkedAt = r.checkedAt,
+                                                    result = r,
+                                                )
+                                            }
+                                            trackingHistory.forEach { old ->
+                                                if (!byCode.containsKey(old.barcode)) byCode[old.barcode] = old
+                                            }
+                                            val updated = byCode.values.take(10)
+                                            trackingHistory = updated
+                                            prefs.saveTrackingHistory(updated)
+                                        },
+                                        onClearHistory = {
+                                            trackingHistory = emptyList()
+                                            prefs.saveTrackingHistory(emptyList())
+                                        },
+                                        onOpenScanner = { scannerOpen = true },
+                                        onOpenOffice = { office -> officeStack = listOf(office) },
+                                        onConsumeInitialQuery = { pendingTrackQuery = null },
+                                    )
+                                }
+                                else -> {
+                                    NewsScreen(
+                                        articles = guides,
+                                        isRefreshing = refreshingNews,
+                                        onRefresh = {
+                                            refreshingNews = true
+                                            scope.launch {
+                                                guides = newsRepo.fetchLiveAndMerged()
+                                                refreshingNews = false
+                                            }
+                                        },
+                                        onOpenArticle = { g -> activeGuide = g },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    MobileBottomTabBar(
+                        currentTab = currentTab,
+                        hasActiveParcel = hasActiveParcel,
+                        onSelectTab = { tab ->
+                            officeStack = emptyList()
+                            activeGuide = null
+                            currentTab = tab
+                        },
+                    )
+                }
+
+                if (moreSheetOpen) {
+                    MoreBottomSheet(
+                        totalOffices = totalOffices,
+                        locale = locale,
+                        themeMode = themeMode,
+                        currency = currency,
+                        lkrPerUsd = lkrPerUsd,
+                        apiBaseUrl = apiBaseUrl,
+                        defaultApiBaseUrl = prefs.getDefaultApiBaseUrl(),
+                        onSetLocale = {
+                            locale = it
+                            prefs.setLocale(it)
+                        },
+                        onSetThemeMode = {
+                            themeMode = it
+                            prefs.setThemeMode(it)
+                        },
+                        onSetCurrency = {
+                            currency = it
+                            prefs.setCurrency(it)
+                        },
+                        onSaveApiBaseUrl = { raw ->
+                            apiBaseUrl = prefs.setApiBaseUrl(raw)
+                        },
+                        onResetApiBaseUrl = {
+                            apiBaseUrl = prefs.resetApiBaseUrl()
+                        },
+                        onTestServerUrl = { url ->
+                            trackingApi.testConnection(url)
+                        },
+                        onDismiss = { moreSheetOpen = false },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = scannerOpen,
+                    enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+                    exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
+                ) {
+                    ScannerScreen(
+                        onBarcodesConfirmed = { codes ->
+                            scannerOpen = false
+                            officeStack = emptyList()
+                            activeGuide = null
+                            pendingTrackQuery = codes.joinToString(" ")
+                            currentTab = AppTab.TRACK
+                        },
+                        onClose = { scannerOpen = false },
+                    )
+                }
+            }
+        }
+    }
+}

@@ -47,7 +47,8 @@
     "smartSearchDirectoryFor": "\"{query}\" තැපැල් කාර්යාල සොයන්න →",
     "smartMatched": "\"{token}\" ගැළපුණි",
     "smartPreviewRoute": "තැපැල් මාර්ග පෙරදසුන",
-    "smartOpenRoute": "මාර්ගය විවෘත කරන්න: {from} → {to}"
+    "smartOpenRoute": "මාර්ගය විවෘත කරන්න: {from} → {to}",
+    "smartBezelHint": "කේත · ගාස්තු · ලුහුබැඳීම · OCR"
   },
   "Filters": {
     "alphabetical": "මුල් අකුර",

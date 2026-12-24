@@ -48,6 +48,7 @@ interface HomeSmartSearchComposerProps {
     highlight: number;
     submitLabel: string;
     clearLabel: string;
+    bezelHint?: string;
     searchFormRef: React.RefObject<HTMLFormElement | null>;
     searchHistory: string[];
     onSelectHistoryItem: (term: string) => void;
@@ -78,6 +79,7 @@ export default function HomeSmartSearchComposer({
     highlight,
     submitLabel,
     clearLabel,
+    bezelHint,
     searchFormRef,
     searchHistory,
     onSelectHistoryItem,
@@ -418,6 +420,14 @@ export default function HomeSmartSearchComposer({
         : "font-sans text-[16px] leading-[1.45] font-bold tracking-normal";
 
     const hasValue = draftText.length > 0 || committedCodes.length > 0;
+    const isIndic = locale === "si" || locale === "ta";
+    const resolvedBezelHint =
+        bezelHint ??
+        (locale === "si"
+            ? "කේත · ගාස්තු · ලුහුබැඳීම · OCR"
+            : locale === "ta"
+              ? "குறியீடு · கட்டணம் · தடம் · OCR"
+              : "Postcodes · Rates · Track · OCR");
 
     return (
         <>
@@ -430,24 +440,72 @@ export default function HomeSmartSearchComposer({
                     e.preventDefault();
                     onSubmit();
                 }}
-                className={cn(
-                    "relative overflow-hidden rounded-2xl border md:border-2 bg-card motion-safe:transition-colors motion-safe:duration-200",
-                    isExpanded
-                        ? "border-foreground/45 md:border-foreground shadow-[var(--shadow-elev-2)] md:shadow-[3px_3px_0_0_hsl(var(--foreground))]"
-                        : "border-border md:border-foreground shadow-[var(--shadow-elev-1)] focus-within:border-foreground/45 focus-within:shadow-[var(--shadow-elev-2)] md:focus-within:shadow-[3px_3px_0_0_hsl(var(--foreground))]"
-                )}
+                className="relative pb-[4px]"
             >
-                {/* Centered Nuwara Eliya Post Office backdrop — full panoramic on collapse (like main), smooth GPU zoom on open */}
+                {/* Static 3D bottom lip matching the tactile utility tiles */}
+                <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 top-[4px] rounded-[20px] bg-[#740C10] dark:bg-[#5E0B0F]"
+                />
+
+                {/* 2B Slim Red Bezel Spotlight Frame with Pillar-Box Gold Search Pill */}
+                <div
+                    className={cn(
+                        "relative z-10 rounded-[19px] border border-black/15 dark:border-white/10 p-1.5 sm:p-2 space-y-1.5 bg-gradient-to-b from-primary to-[#961015] dark:from-[#D9262D] dark:to-[#9C141A] motion-safe:transition-shadow motion-safe:duration-200",
+                        isExpanded && "shadow-[var(--shadow-elev-2)]"
+                    )}
+                >
+                    <div
+                        onClick={() => {
+                            if (document.activeElement !== textareaRef.current) {
+                                textareaRef.current?.focus();
+                            } else {
+                                onEnterTypeMode();
+                            }
+                        }}
+                        className="flex cursor-text items-center justify-between gap-2 px-1"
+                    >
+                        <span
+                            className={cn(
+                                "inline-flex shrink-0 items-center gap-1 rounded-full bg-secondary px-2.5 py-[2px] font-extrabold text-secondary-foreground shadow-2xs",
+                                isIndic
+                                    ? "font-sans text-[10px] sm:text-[11px] leading-tight"
+                                    : "font-mono text-[9.5px] sm:text-[10.5px] uppercase tracking-wider"
+                            )}
+                        >
+                            <Search
+                                className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0"
+                                strokeWidth={2.8}
+                                aria-hidden="true"
+                            />
+                            <span>{submitLabel}</span>
+                        </span>
+                        <span
+                            className={cn(
+                                "min-w-0 truncate font-bold text-white/95",
+                                isIndic
+                                    ? "text-[10px] sm:text-[11.5px]"
+                                    : "text-[10px] sm:text-[11.5px] tracking-tight"
+                            )}
+                        >
+                            {resolvedBezelHint}
+                        </span>
+                    </div>
+
+                    {/* Crisp White Hairline Mat Separating Nuwara Eliya Art from the Red Bezel */}
+                    <div className="rounded-[14px] bg-white/90 dark:bg-white/20 p-[1.5px] shadow-[0_2px_6px_rgba(0,0,0,0.16)]">
+                        <div className="relative overflow-hidden rounded-[12.5px] bg-card">
+                {/* Centered Nuwara Eliya Post Office backdrop — anchored cleanly at bottom-center with fixed height so tall results never distort it */}
                 <div
                     className="pointer-events-none absolute inset-0 overflow-hidden opacity-95 dark:opacity-85"
                     aria-hidden="true"
                 >
                     <div
                         className={cn(
-                            "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-[200px] sm:h-[220px] min-h-full w-auto aspect-[6/1] origin-center transform-gpu will-change-transform [contain:layout_style_paint] motion-safe:transition-transform motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+                            "absolute left-1/2 -translate-x-1/2 h-[176px] sm:h-[208px] w-auto aspect-[6/1] transform-gpu will-change-transform [contain:layout_style_paint] motion-safe:transition-transform motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
                             isExpanded
-                                ? "scale-100"
-                                : "scale-[0.29] min-[380px]:scale-[0.32] min-[415px]:scale-[0.36] min-[465px]:scale-[0.45] min-[550px]:scale-[0.52] sm:scale-[0.52]"
+                                ? "bottom-0 origin-bottom scale-95 sm:scale-100"
+                                : "top-1/2 -translate-y-1/2 origin-center scale-[0.34] min-[380px]:scale-[0.37] min-[420px]:scale-[0.41] min-[465px]:scale-[0.45] sm:scale-[0.52]"
                         )}
                     >
                         <NuwaraEliyaPostOffice />
@@ -458,7 +516,7 @@ export default function HomeSmartSearchComposer({
                 {/* Inner Shell: fixed top input row + CSS grid-rows collapsible bottom tray */}
                 <div className="relative z-10 flex flex-col">
                     {/* Top / Main Input Surface (constant min-height to eliminate frame-0 jump) */}
-                    <div className="flex items-stretch min-h-[52px] sm:min-h-[58px]">
+                    <div className="flex items-stretch min-h-[52px] sm:min-h-[56px]">
                         <div
                             onClick={() => {
                                 if (document.activeElement !== textareaRef.current) {
@@ -663,7 +721,7 @@ export default function HomeSmartSearchComposer({
 
                     {/* Resting State Right Actions: 1-Tap Camera Scan + Primary Search CTA */}
                     {!isExpanded && (
-                        <div className="relative z-10 flex shrink-0 items-center gap-1.5 pr-1.5 md:items-stretch md:gap-0 md:pr-0">
+                        <div className="relative z-10 flex shrink-0 items-center gap-1.5 sm:gap-2 pr-1.5 sm:pr-2">
                             <button
                                 type="button"
                                 onPointerDown={() =>
@@ -685,17 +743,16 @@ export default function HomeSmartSearchComposer({
                                 }}
                                 data-testid="home-search-resting-scan-btn"
                                 aria-label="Scan barcode or address"
-                                className="tap flex h-9 w-9 md:h-auto md:w-12 items-center justify-center rounded-xl md:rounded-none border border-border md:border-0 md:border-l md:border-border bg-card/95 text-foreground hover:bg-muted transition-colors"
+                                className="tap flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border border-border bg-card/95 text-foreground hover:bg-muted transition-colors"
                             >
-                                <Camera className="h-4 w-4" strokeWidth={2.3} aria-hidden="true" />
+                                <Camera className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={2.3} aria-hidden="true" />
                             </button>
                             <button
                                 type="submit"
-                                className="tap flex h-9 w-9 md:h-auto md:w-auto md:px-6 items-center justify-center gap-2 rounded-xl md:rounded-none md:border-l-2 md:border-foreground bg-primary font-semibold text-primary-foreground hover:bg-primary/90"
+                                className="tap flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors"
                                 aria-label={submitLabel}
                             >
-                                <Search className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.4} />
-                                <span className="hidden md:inline">{submitLabel}</span>
+                                <Search className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={2.4} />
                             </button>
                         </div>
                     )}
@@ -796,11 +853,11 @@ export default function HomeSmartSearchComposer({
                                     </div>
                                 )}
 
-                                {/* Inline Smart Preview (Tracking Card or Postage Rate Preview inside the search bar) */}
+                                {/* Inline Smart Preview (Flush edge-to-edge — no box-inside-a-box!) */}
                                 {hasValue && smartPreview && (
                                     <div
                                         data-testid="search-inline-smart-preview"
-                                        className="border-t border-border/75 bg-card/92 px-2.5 sm:px-3 py-2"
+                                        className="border-t border-border/75"
                                     >
                                         {smartPreview}
                                     </div>
@@ -907,6 +964,9 @@ export default function HomeSmartSearchComposer({
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </div>
                         </div>
                     </div>
                 </div>

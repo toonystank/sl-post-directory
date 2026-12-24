@@ -1,0 +1,68 @@
+{
+  "packageId": "com.toonystank.slpostdirectory",
+  "host": "192.168.1.26:3000",
+  "name": "Lanka Post — Postal Utility",
+  "launcherName": "Lanka Post",
+  "display": "standalone",
+  "themeColor": "#FBF7EF",
+  "themeColorDark": "#141210",
+  "navigationColor": "#FBF7EF",
+  "navigationColorDark": "#141210",
+  "navigationDividerColor": "#FBF7EF",
+  "navigationDividerColorDark": "#141210",
+  "backgroundColor": "#FBF7EF",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "http://192.168.1.26:3000/icon-512x512.png",
+  "maskableIconUrl": "http://192.168.1.26:3000/icon-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "android"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Track Parcel",
+      "shortName": "Track",
+      "url": "/track",
+      "chosenIconUrl": "http://192.168.1.26:3000/icon-192x192.png"
+    },
+    {
+      "name": "Postage Rates",
+      "shortName": "Rates",
+      "url": "/calculator",
+      "chosenIconUrl": "http://192.168.1.26:3000/icon-192x192.png"
+    },
+    {
+      "name": "Postal News",
+      "shortName": "News",
+      "url": "/blog",
+      "chosenIconUrl": "http://192.168.1.26:3000/icon-192x192.png"
+    },
+    {
+      "name": "Post Office Directory",
+      "shortName": "Directory",
+      "url": "/browse",
+      "chosenIconUrl": "http://192.168.1.26:3000/icon-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "http://192.168.1.26:3000/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "http://192.168.1.26:3000/",
+  "minSdkVersion": 24,
+  "orientation": "portrait",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "appVersion": "1.0.0"
+}

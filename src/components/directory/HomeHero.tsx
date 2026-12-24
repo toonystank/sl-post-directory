@@ -189,7 +189,7 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                             />
                         </div>
 
-                        <div ref={searchRef ?? localSearchContainerRef} className="mt-2 md:mt-5 md:max-w-2xl">
+                        <div ref={searchRef ?? localSearchContainerRef} className="mt-2.5 md:mt-5 md:max-w-2xl">
                             {search ?? (
                                 <SearchBar
                                     id="home-hero"

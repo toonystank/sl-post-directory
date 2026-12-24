@@ -105,11 +105,32 @@ export interface RouteIntent {
     routingHref: string;
 }
 
+export interface ToolQuickLink {
+    label: string;
+    href: string | { pathname: string; query?: Record<string, string> };
+    tone: "blue" | "green" | "red" | "yellow" | "neutral";
+}
+
+export interface ToolActionIntent {
+    kind: "tool";
+    toolId: "rates" | "international" | "track" | "news" | "holidays" | "directory_24h" | "directory";
+    title: string;
+    subtitle: string;
+    badge: string;
+    tone: "blue" | "green" | "red" | "yellow";
+    hasExplicitWeight: false;
+    primaryLabel: string;
+    primaryHref: string | { pathname: string; query?: Record<string, string> };
+    quickLinks: ToolQuickLink[];
+    suggestedQueries?: string[];
+}
+
 export type SmartSearchIntent =
     | TrackingIntent
     | InternationalRateIntent
     | CodRateIntent
-    | DomesticRateIntent;
+    | DomesticRateIntent
+    | ToolActionIntent;
 
 export const COUNTRY_ALIASES: Record<string, string> = {
     // Taiwan (including the user-tested "thaiwan" typo)
@@ -703,7 +724,15 @@ export function parseSmartSearchIntent(
     }
 
     // 3. Check Domestic Service or Weight intent ("500g registered letter", "2kg parcel", "slp courier 1kg", "5kg")
+    //    Guard against tracking phrases like "track parcel" or "parcel status" when no weight/rate is specified.
+    const isTrackPhraseWithoutWeight =
+        !hasExplicitWeight &&
+        !/\b(rates?|postage|tariffs?|prices?|costs?|fees?)\b/i.test(lower) &&
+        (/\b(track\w*|barcode|scan\w*|ocr|parcel\s+status|delivery\s+status|check\s+parcel|where\s+is)\b/i.test(lower) ||
+            lower.includes("ලුහුබැඳ") ||
+            lower.includes("கண்காணி"));
     const hasDomesticKeyword =
+        !isTrackPhraseWithoutWeight &&
         /\b(letter|parcel|courier|slp|speed\s*post|registered|open\s*article|printed|postcard|newspaper|local|domestic)\b/i.test(
             lower
         );
@@ -767,6 +796,165 @@ export function parseSmartSearchIntent(
                 },
             },
             seoRatesHref: "/rates/local",
+        };
+    }
+
+    // 4. Smart Postal Tool & General Keyword Intents ("rates", "postage", "ems", "international", "track", "news", "holidays", "24h")
+    //    Runs AFTER country/COD/domestic/office checks so normal post office names still default to directory search.
+    const isIntlKeyword =
+        /\b(international|overseas|abroad|foreign|ems|air\s*mail|airmail|sea\s*mail|seamail|u-?packet|tds)\b/i.test(lower) ||
+        lower.includes("විදේශ") ||
+        lower.includes("வெளிநாட்டு");
+    if (isIntlKeyword) {
+        return {
+            kind: "tool",
+            toolId: "international",
+            title: "International & EMS Rates",
+            subtitle: "Add a country & weight (e.g. UK 500g, USA 1kg, Taiwan 5kg) for instant 2026 tariffs.",
+            badge: "INTL",
+            tone: "blue",
+            hasExplicitWeight: false,
+            primaryLabel: "Open International Calculator",
+            primaryHref: { pathname: "/calculator", query: { mode: "intl" } },
+            quickLinks: [
+                { label: "🇬🇧 UK", href: { pathname: "/calculator", query: { mode: "intl", country: "GB", weight: "500" } }, tone: "blue" },
+                { label: "🇺🇸 USA", href: { pathname: "/calculator", query: { mode: "intl", country: "US", weight: "500" } }, tone: "blue" },
+                { label: "🇦🇺 Australia", href: { pathname: "/calculator", query: { mode: "intl", country: "AU", weight: "500" } }, tone: "blue" },
+                { label: "🇹🇼 Taiwan", href: { pathname: "/calculator", query: { mode: "intl", country: "TW", weight: "1000" } }, tone: "blue" },
+            ],
+            suggestedQueries: ["UK 500g", "USA 1kg", "Australia 2kg", "Taiwan 5kg"],
+        };
+    }
+
+    const isGeneralRateKeyword =
+        /\b(rates?|postage|tariffs?|calculat\w*|prices?|costs?|fees?|shipping|how\s+much|charges?)\b/i.test(lower) ||
+        lower.includes("ගාස්තු") ||
+        lower.includes("கட்டணம்");
+    if (isGeneralRateKeyword) {
+        return {
+            kind: "tool",
+            toolId: "rates",
+            title: "2026 Sri Lanka Post Postage Rates",
+            subtitle: "Choose a calculator or type a country & weight (e.g. UK 500g, COD 5000 1kg, Local 250g).",
+            badge: "2026 TARIFF",
+            tone: "red",
+            hasExplicitWeight: false,
+            primaryLabel: "Open Postage Calculator",
+            primaryHref: "/calculator",
+            quickLinks: [
+                { label: "International", href: { pathname: "/calculator", query: { mode: "intl" } }, tone: "blue" },
+                { label: "COD Charges", href: { pathname: "/calculator", query: { mode: "cod" } }, tone: "green" },
+                { label: "Local Post", href: { pathname: "/calculator", query: { mode: "local" } }, tone: "red" },
+            ],
+            suggestedQueries: ["UK 500g", "COD 5000 1kg", "Local 500g", "Taiwan 5kg"],
+        };
+    }
+
+    const isTrackKeyword =
+        /\b(track\w*|barcode|scan\w*|ocr|parcel\s+status|delivery\s+status|check\s+parcel|where\s+is)\b/i.test(lower) ||
+        lower.includes("ලුහුබැඳ") ||
+        lower.includes("கண்காணி");
+    if (isTrackKeyword) {
+        return {
+            kind: "tool",
+            toolId: "track",
+            title: "Live Parcel Tracking (COD · SLP · UPU)",
+            subtitle: "Paste or scan a barcode like BD070817564LK, NA055922175LK, or LA001271923LK.",
+            badge: "TRACK",
+            tone: "red",
+            hasExplicitWeight: false,
+            primaryLabel: "Open Parcel Tracker",
+            primaryHref: "/track",
+            quickLinks: [
+                { label: "BD070817564LK (COD)", href: "/track/BD070817564LK", tone: "green" },
+                { label: "NA055922175LK (SLP)", href: "/track/NA055922175LK", tone: "red" },
+                { label: "LA001271923LK (UPU)", href: "/track/LA001271923LK", tone: "blue" },
+            ],
+            suggestedQueries: ["BD070817564LK", "NA055922175LK", "LA001271923LK"],
+        };
+    }
+
+    const isHolidayKeyword =
+        /\b(holidays?|poya|working\s+hours?|opening\s+hours?|post\s+office\s+hours?|closed\s+today|open\s+today)\b/i.test(lower) ||
+        lower.includes("නිවාඩු") ||
+        lower.includes("පෝය") ||
+        lower.includes("விடுமுறை");
+    if (isHolidayKeyword) {
+        return {
+            kind: "tool",
+            toolId: "holidays",
+            title: "Postal Holidays & Working Hours",
+            subtitle: "Check 2026 Sri Lanka Post Poya & public holiday closures plus live office counter hours.",
+            badge: "HOLIDAYS",
+            tone: "yellow",
+            hasExplicitWeight: false,
+            primaryLabel: "View Postal News & Holidays",
+            primaryHref: "/blog",
+            quickLinks: [
+                { label: "Postal Alerts & Holidays", href: "/blog", tone: "yellow" },
+                { label: "Browse Open Offices", href: "/browse", tone: "neutral" },
+            ],
+        };
+    }
+
+    const isNewsKeyword =
+        /\b(news|alerts?|guides?|circulars?|updates?|notices?|blog|articles?)\b/i.test(lower) ||
+        lower.includes("පුවත්") ||
+        lower.includes("செய்திகள்");
+    if (isNewsKeyword) {
+        return {
+            kind: "tool",
+            toolId: "news",
+            title: "Postal News, Alerts & Guides",
+            subtitle: "Official Sri Lanka Post tariff circulars, COD seller guides, and service advisories.",
+            badge: "NEWS",
+            tone: "red",
+            hasExplicitWeight: false,
+            primaryLabel: "Open Postal News & Guides",
+            primaryHref: "/blog",
+            quickLinks: [
+                { label: "All News & Guides", href: "/blog", tone: "red" },
+                { label: "2026 Tariff Guide", href: "/blog/sri-lanka-post-postage-rates-2026", tone: "yellow" },
+            ],
+        };
+    }
+
+    const is24hKeyword = /\b(24\s*h(ou)?rs?|24\/7|open\s+24|night\s+post)\b/i.test(lower);
+    if (is24hKeyword) {
+        return {
+            kind: "tool",
+            toolId: "directory_24h",
+            title: "24-Hour Post Offices in Sri Lanka",
+            subtitle: "Find Main Post Offices offering round-the-clock counter and courier acceptance.",
+            badge: "24H",
+            tone: "blue",
+            hasExplicitWeight: false,
+            primaryLabel: "Browse 24-Hour Post Offices",
+            primaryHref: "/browse?only24h=1",
+            quickLinks: [
+                { label: "Colombo GPO (00100)", href: "/browse?q=Colombo+GPO", tone: "neutral" },
+                { label: "Kandy (20000)", href: "/browse?q=Kandy", tone: "neutral" },
+            ],
+        };
+    }
+
+    if (/^(post\s*codes?|zip\s*codes?|directory|post\s*offices?|all\s+offices?)$/i.test(lower)) {
+        return {
+            kind: "tool",
+            toolId: "directory",
+            title: "4,036 Sri Lanka Post Offices & Postcodes",
+            subtitle: "Type any town, village, division, or 5-digit postcode (e.g. Nuwara Eliya, 22200, Galle).",
+            badge: "DIRECTORY",
+            tone: "red",
+            hasExplicitWeight: false,
+            primaryLabel: "Browse Full Directory",
+            primaryHref: "/browse",
+            quickLinks: [
+                { label: "Colombo GPO", href: "/browse?q=Colombo+GPO", tone: "neutral" },
+                { label: "Kandy", href: "/browse?q=Kandy", tone: "neutral" },
+                { label: "Galle", href: "/browse?q=Galle", tone: "neutral" },
+                { label: "Jaffna", href: "/browse?q=Jaffna", tone: "neutral" },
+            ],
         };
     }
 

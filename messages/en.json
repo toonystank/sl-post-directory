@@ -47,7 +47,8 @@
     "smartSearchDirectoryFor": "Search Post Office Directory for \"{query}\" →",
     "smartMatched": "Matched \"{token}\"",
     "smartPreviewRoute": "Mail Route Preview",
-    "smartOpenRoute": "Open Route: {from} → {to}"
+    "smartOpenRoute": "Open Route: {from} → {to}",
+    "smartBezelHint": "Postcodes · Rates · Track · OCR"
   },
   "Filters": {
     "alphabetical": "First letter",

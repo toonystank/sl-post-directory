@@ -25,7 +25,7 @@ import {
     consumeUpstreamSessionCookie,
     signUpstreamSessionCookie,
 } from "./tracking/session-token";
-import { validateOcrImageMagicBytes } from "@/app/api/ocr/extract/route";
+import { validateOcrImageMagicBytes } from "./ocr-image-validation";
 import { generateSlug } from "./utils";
 
 test("2FA TOTP secrets encrypt with AES-256-GCM, reject tampering, and support legacy plaintext", () => {

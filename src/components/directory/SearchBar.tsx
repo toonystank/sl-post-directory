@@ -446,6 +446,16 @@ export default function SearchBar({
             router.push(intent.trackHref);
             return;
         }
+        if (intent.kind === "tool") {
+            if (typeof intent.primaryHref === "string") {
+                router.push(intent.primaryHref);
+            } else {
+                const params = new URLSearchParams(intent.primaryHref.query ?? {});
+                const qs = params.toString();
+                router.push(qs ? `${intent.primaryHref.pathname}?${qs}` : intent.primaryHref.pathname);
+            }
+            return;
+        }
         if (intent.kind === "international" && intent.seoRatesHref) {
             router.push(intent.seoRatesHref);
             return;
@@ -461,9 +471,14 @@ export default function SearchBar({
         if (!enableSmartHomeSearch || !smartIntent) {
             return suggestions;
         }
-        // When a user types a tracking barcode, explicit weight, or COD query,
-        // suppress unrelated trigram post-office matches so the smart card is crisp and focused.
-        if (smartIntent.kind === "tracking" || smartIntent.hasExplicitWeight || smartIntent.kind === "cod") {
+        // When a user types a tracking barcode, explicit weight, COD, or postal tool keyword,
+        // suppress unrelated trigram/substring post-office matches so the smart card is crisp and focused.
+        if (
+            smartIntent.kind === "tracking" ||
+            smartIntent.hasExplicitWeight ||
+            smartIntent.kind === "cod" ||
+            smartIntent.kind === "tool"
+        ) {
             return [];
         }
         const qLower = query.trim().toLowerCase();
@@ -691,21 +706,24 @@ export default function SearchBar({
             <>
                 {routePreviewCard}
                 {!routePreviewCard && smartIntent?.kind === "tracking" && (
-                    <HomeTrackingDrawerCard
-                        intent={smartIntent}
-                        onCloseDrawer={() => {
-                            recordHistory(query);
-                            closeForNavigation();
-                        }}
-                    />
+                    <div className="bg-card/95 p-2.5 sm:p-3">
+                        <HomeTrackingDrawerCard
+                            intent={smartIntent}
+                            onCloseDrawer={() => {
+                                recordHistory(query);
+                                closeForNavigation();
+                            }}
+                        />
+                    </div>
                 )}
 
                 {!routePreviewCard && smartIntent?.kind === "international" && (
                     <div
                         data-testid="smart-rate-preview-intl"
-                        className="rounded-lg border-2 border-foreground par-avion-stripe p-[3px] sm:p-1"
+                        className="bg-card/95"
                     >
-                        <div className="rounded-md bg-card p-2 sm:p-3 space-y-2">
+                        <div className="h-[3px] w-full par-avion-stripe" aria-hidden="true" />
+                        <div className="px-2.5 py-2.5 sm:px-3.5 sm:py-3 space-y-2">
                             <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                     <CountryFlag
@@ -848,29 +866,28 @@ export default function SearchBar({
                 {!routePreviewCard && smartIntent?.kind === "cod" && (
                     <div
                         data-testid="smart-rate-preview-cod"
-                        className="rounded-lg border-2 border-foreground bg-[#15803D]/10 dark:bg-emerald-500/15 p-3 space-y-2.5"
+                        className="bg-[#15803D] px-3 py-2.5 sm:px-3.5 sm:py-3 text-white space-y-2"
                     >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <span className="inline-flex items-center gap-1.5 font-heading text-base font-extrabold text-foreground">
-                                    <Banknote className="h-4 w-4 text-[#15803D] dark:text-emerald-400" />
-                                    <span>{tc("codTitle")}</span>
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20">
+                                    <Banknote className="h-4 w-4 text-white" strokeWidth={2.3} aria-hidden="true" />
                                 </span>
-                                <p className="font-mono text-xs text-muted-foreground">
-                                    <strong className="text-foreground">
-                                        {formatWeightLabel(smartIntent.weightGrams)}
-                                    </strong>{" "}
-                                    ·{" "}
-                                    <strong className="text-foreground">
-                                        Rs. {smartIntent.codAmountLkr.toLocaleString()}
-                                    </strong>
-                                </p>
+                                <div className="min-w-0">
+                                    <span className="block font-heading text-sm sm:text-base font-extrabold text-white leading-tight truncate">
+                                        {tc("codTitle")}
+                                    </span>
+                                    <p className="font-mono text-[11px] text-white/85 truncate tabular-nums">
+                                        {formatWeightLabel(smartIntent.weightGrams)} · Collect Rs.{" "}
+                                        {smartIntent.codAmountLkr.toLocaleString()}
+                                    </p>
+                                </div>
                             </div>
-                            <div className="text-right">
-                                <span className="block font-mono text-[10px] uppercase text-muted-foreground">
+                            <div className="text-right shrink-0">
+                                <span className="block font-mono text-[9px] font-bold uppercase tracking-wider text-white/75 leading-none">
                                     {tc("total")}
                                 </span>
-                                <span className="font-mono text-xl font-extrabold text-[#15803D] dark:text-emerald-400 tabular-nums">
+                                <span className="block font-mono text-lg sm:text-xl font-black text-white tabular-nums leading-tight mt-0.5">
                                     {formatCurrencyAmount(
                                         smartIntent.result.totalCost,
                                         currency,
@@ -880,15 +897,44 @@ export default function SearchBar({
                             </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-foreground/20">
-                            <span className="font-mono text-xs text-foreground">
-                                {tc("netRemittance", {
-                                    amount: formatCurrencyAmount(
+                        {/* Compact 3-item fee pills integrated cleanly inside the green strip */}
+                        <div className="grid grid-cols-3 gap-1.5 text-center">
+                            <div className="rounded-lg bg-black/15 px-1.5 py-1">
+                                <span className="block font-mono text-[9px] uppercase tracking-wide text-white/75 truncate">
+                                    {tc("slpCourier")}
+                                </span>
+                                <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums">
+                                    {formatCurrencyAmount(smartIntent.result.courierFee, currency, lkrPerUsd)}
+                                </span>
+                            </div>
+                            <div className="rounded-lg bg-black/15 px-1.5 py-1">
+                                <span className="block font-mono text-[9px] uppercase tracking-wide text-white/75 truncate">
+                                    {tc("pmtMoFee")}
+                                </span>
+                                <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums">
+                                    {formatCurrencyAmount(smartIntent.result.moneyOrderFee, currency, lkrPerUsd)}
+                                </span>
+                            </div>
+                            <div className="rounded-lg bg-black/15 px-1.5 py-1">
+                                <span className="block font-mono text-[9px] uppercase tracking-wide text-white/75 truncate">
+                                    {tc("codService")}
+                                </span>
+                                <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums">
+                                    {formatCurrencyAmount(smartIntent.result.codServiceFee, currency, lkrPerUsd)}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/20">
+                            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold text-white">
+                                <span className="text-white/80 font-semibold">{tc("netPayoutShort")}:</span>
+                                <span className="rounded-md bg-white/20 px-2 py-0.5 tabular-nums">
+                                    {formatCurrencyAmount(
                                         smartIntent.result.netRemittance,
                                         currency,
                                         lkrPerUsd
-                                    ),
-                                })}
+                                    )}
+                                </span>
                             </span>
                             <Link
                                 href={smartIntent.calculatorHref}
@@ -897,7 +943,7 @@ export default function SearchBar({
                                     recordHistory(query);
                                     closeForNavigation();
                                 }}
-                                className="tap inline-flex items-center gap-1.5 rounded-md border-2 border-foreground bg-[#15803D] px-3.5 py-1.5 text-xs font-bold text-white shadow-[0_2px_0_0_hsl(var(--foreground))]"
+                                className="tap inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#15803D] shadow-xs hover:bg-white/95 transition-colors"
                             >
                                 <span>
                                     {t("smartOpenCodCalc", {
@@ -914,60 +960,149 @@ export default function SearchBar({
                 {!routePreviewCard && smartIntent?.kind === "domestic" && (
                     <div
                         data-testid="smart-rate-preview-domestic"
-                        className="rounded-lg border-2 border-foreground bg-primary/5 dark:bg-primary/15 p-3 space-y-2.5"
+                        className="bg-card/95"
                     >
-                        <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-heading text-base font-extrabold text-foreground">
-                                <Mail className="h-4 w-4 text-primary" />
-                                <span>
-                                    {tHome("toolLocal")} ·{" "}
-                                    {formatWeightLabel(smartIntent.weightGrams)}
+                        <div className="h-[3px] w-full airmail-stripe" aria-hidden="true" />
+                        <div className="px-3 py-2.5 sm:px-3.5 sm:py-3 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-heading text-sm sm:text-base font-extrabold text-foreground">
+                                    <Mail className="h-4 w-4 text-primary" />
+                                    <span>
+                                        {tHome("toolLocal")} ·{" "}
+                                        {formatWeightLabel(smartIntent.weightGrams)}
+                                    </span>
                                 </span>
-                            </span>
-                            <Link
-                                href={smartIntent.calculatorHref}
-                                data-testid="smart-rate-open-calculator"
-                                onClick={() => {
-                                    recordHistory(query);
-                                    closeForNavigation();
-                                }}
-                                className="tap inline-flex items-center gap-1.5 rounded-md border-2 border-foreground bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))]"
-                            >
-                                <span>{t("smartOpenLocalCalc")}</span>
-                                <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                            </Link>
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                            {smartIntent.quotes.map((q) => (
                                 <Link
-                                    key={q.serviceId}
-                                    href={{
-                                        pathname: "/calculator",
-                                        query: {
-                                            mode: "local",
-                                            weight: String(smartIntent.weightGrams),
-                                            service: q.serviceId,
-                                        },
-                                    }}
+                                    href={smartIntent.calculatorHref}
+                                    data-testid="smart-rate-open-calculator"
                                     onClick={() => {
                                         recordHistory(query);
                                         closeForNavigation();
                                     }}
-                                    className="tap rounded-md border border-foreground/50 bg-card px-2.5 py-1.5 hover:border-foreground"
+                                    className="tap inline-flex items-center gap-1.5 rounded-md border-2 border-foreground bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))]"
                                 >
-                                    <span className="block text-[11px] font-bold text-foreground truncate">
-                                        {q.shortName}
-                                    </span>
-                                    <span className="block font-mono text-sm font-extrabold text-primary tabular-nums">
-                                        {formatCurrencyAmount(
-                                            q.totalLkr,
-                                            currency,
-                                            lkrPerUsd
-                                        )}
-                                    </span>
+                                    <span>{t("smartOpenLocalCalc")}</span>
+                                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                                 </Link>
-                            ))}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                {smartIntent.quotes.map((q) => (
+                                    <Link
+                                        key={q.serviceId}
+                                        href={{
+                                            pathname: "/calculator",
+                                            query: {
+                                                mode: "local",
+                                                weight: String(smartIntent.weightGrams),
+                                                service: q.serviceId,
+                                            },
+                                        }}
+                                        onClick={() => {
+                                            recordHistory(query);
+                                            closeForNavigation();
+                                        }}
+                                        className="tap rounded-md border border-foreground/40 bg-background px-2.5 py-1.5 hover:border-foreground"
+                                    >
+                                        <span className="block text-[11px] font-bold text-foreground truncate">
+                                            {q.shortName}
+                                        </span>
+                                        <span className="block font-mono text-sm font-extrabold text-primary tabular-nums">
+                                            {formatCurrencyAmount(
+                                                q.totalLkr,
+                                                currency,
+                                                lkrPerUsd
+                                            )}
+                                        </span>
+                                    </Link>
+                                ))}
+                            </div>
                         </div>
+                    </div>
+                )}
+
+                {!routePreviewCard && smartIntent?.kind === "tool" && (
+                    <div
+                        data-testid={`smart-tool-preview-${smartIntent.toolId}`}
+                        className="bg-card/95 px-3 py-2.5 sm:px-3.5 sm:py-3 space-y-2.5"
+                    >
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                    <span
+                                        className={cn(
+                                            "inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[9.5px] font-extrabold uppercase tracking-wider",
+                                            smartIntent.tone === "blue"
+                                                ? "bg-[#1D4E9E] text-white"
+                                                : smartIntent.tone === "green"
+                                                  ? "bg-[#15803D] text-white"
+                                                  : smartIntent.tone === "yellow"
+                                                    ? "bg-secondary text-secondary-foreground"
+                                                    : "bg-primary text-primary-foreground"
+                                        )}
+                                    >
+                                        {smartIntent.badge}
+                                    </span>
+                                    <span className="font-heading text-sm sm:text-base font-extrabold text-foreground truncate">
+                                        {smartIntent.title}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-muted-foreground mt-0.5 leading-snug">
+                                    {smartIntent.subtitle}
+                                </p>
+                            </div>
+                        </div>
+
+                        {smartIntent.quickLinks.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {smartIntent.quickLinks.map((ql) => (
+                                    <Link
+                                        key={ql.label}
+                                        href={ql.href}
+                                        onClick={() => {
+                                            recordHistory(query);
+                                            closeForNavigation();
+                                        }}
+                                        className={cn(
+                                            "tap inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold transition-opacity hover:opacity-95",
+                                            ql.tone === "blue"
+                                                ? "bg-[#1D4E9E] text-white"
+                                                : ql.tone === "green"
+                                                  ? "bg-[#15803D] text-white"
+                                                  : ql.tone === "red"
+                                                    ? "bg-primary text-primary-foreground"
+                                                    : ql.tone === "yellow"
+                                                      ? "bg-secondary text-secondary-foreground"
+                                                      : "border border-border bg-background text-foreground hover:border-foreground"
+                                        )}
+                                    >
+                                        <span>{ql.label}</span>
+                                        <ArrowRight className="h-3 w-3 shrink-0 opacity-80" />
+                                    </Link>
+                                ))}
+                            </div>
+                        )}
+
+                        <Link
+                            href={smartIntent.primaryHref}
+                            data-testid="smart-tool-primary-cta"
+                            onClick={() => {
+                                recordHistory(query);
+                                closeForNavigation();
+                            }}
+                            className={cn(
+                                "tap inline-flex w-full items-center justify-center gap-1.5 rounded-lg border-2 border-foreground px-3 py-1.5 text-xs font-extrabold shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95",
+                                smartIntent.tone === "blue"
+                                    ? "bg-[#1D4E9E] text-white"
+                                    : smartIntent.tone === "green"
+                                      ? "bg-[#15803D] text-white"
+                                      : smartIntent.tone === "yellow"
+                                        ? "bg-secondary text-secondary-foreground"
+                                        : "bg-primary text-primary-foreground"
+                            )}
+                        >
+                            <span>{smartIntent.primaryLabel}</span>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                        </Link>
                     </div>
                 )}
             </>
@@ -992,6 +1127,7 @@ export default function SearchBar({
                     highlight={highlight}
                     submitLabel={t("submit")}
                     clearLabel={t("clear")}
+                    bezelHint={t("smartBezelHint")}
                     searchFormRef={searchFormRef}
                     searchHistory={searchHistory}
                     smartPreview={inlineSmartPreview}

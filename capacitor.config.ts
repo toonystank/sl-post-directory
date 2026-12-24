@@ -1,22 +1,47 @@
 ﻿import type { CapacitorConfig } from '@capacitor/cli';
+import { KeyboardResize, KeyboardStyle } from '@capacitor/keyboard';
 
-/**
- * Note: Mobile app distribution currently targets the installable PWA + Android TWA
- * (verified via `src/app/.well-known/assetlinks.json`), because this Next.js app
- * uses SSR, Prisma, NextAuth, and live tracking API routes rather than static `output: 'export'`.
- * If wrapping with Capacitor in the future, configure `server.url` to point to the hosted origin.
- */
+const serverUrl = process.env.CAPACITOR_SERVER_URL?.trim() || 'http://192.168.1.26:3000';
+const isCleartext = serverUrl.startsWith('http://');
+
 const config: CapacitorConfig = {
   appId: 'com.toonystank.slpostdirectory',
   appName: 'Lanka Post',
-  webDir: 'out',
+  webDir: 'capacitor-web',
   backgroundColor: '#FBF7EF',
+  server: {
+    url: serverUrl,
+    cleartext: isCleartext,
+    errorPath: 'offline.html',
+  },
   android: {
     backgroundColor: '#FBF7EF',
+    captureInput: true,
+    webContentsDebuggingEnabled: process.env.CAPACITOR_DEBUG === 'true',
   },
   ios: {
     backgroundColor: '#FBF7EF',
     contentInset: 'never',
+  },
+  plugins: {
+    SystemBars: {
+      insetsHandling: 'css',
+      style: 'DEFAULT',
+      hidden: false,
+    },
+    SplashScreen: {
+      launchAutoHide: false,
+      launchShowDuration: 0,
+      backgroundColor: '#FBF7EF',
+      showSpinner: false,
+      androidScaleType: 'CENTER_INSIDE',
+      splashFullScreen: false,
+      splashImmersive: false,
+    },
+    Keyboard: {
+      resize: KeyboardResize.Body,
+      style: KeyboardStyle.Default,
+    },
   },
 };
 
