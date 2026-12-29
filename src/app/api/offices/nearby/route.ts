@@ -12,8 +12,9 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const lat = Number(sp.get("lat"));
     const lng = Number(sp.get("lng") ?? sp.get("lon"));
-    const rawLimit = Number(sp.get("limit"));
-    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 20) : 10;
+    const limitParam = sp.get("limit");
+    const rawLimit = limitParam ? Number(limitParam) : NaN;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 20) : 10;
     const deliveryOnly = sp.get("delivery") === "yes";
     const mainOnly = sp.get("main") === "1" || sp.get("main") === "true";
 

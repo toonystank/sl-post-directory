@@ -29,8 +29,9 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const q = (sp.get("q") || "").trim().slice(0, 100);
     const district = (sp.get("district") || "").trim().slice(0, 60) || null;
-    const rawLimit = Number(sp.get("limit"));
-    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 20) : 8;
+    const limitParam = sp.get("limit");
+    const rawLimit = limitParam ? Number(limitParam) : NaN;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 20) : 8;
 
     if (!q || q.length < 2) {
         return NextResponse.json(
