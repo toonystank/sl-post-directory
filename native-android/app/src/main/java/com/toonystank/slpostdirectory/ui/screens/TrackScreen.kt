@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -276,11 +277,14 @@ fun TrackScreen(
         SampleTrackCode("LA001271923LK", "UPU", colors.airBlue),
     )
 
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val horizontalPad = ((screenWidth - 760.dp) / 2).coerceAtLeast(16.dp)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 1. Crest + Title + Server Health Pill

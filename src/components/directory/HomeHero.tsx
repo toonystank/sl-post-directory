@@ -136,16 +136,19 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                             <div className="min-w-0 flex-1 pt-0.5">
                                 <p
                                     className={cn(
-                                        "font-mono font-bold uppercase tracking-wider text-primary mb-1 md:mb-2",
-                                        isIndic ? "text-[9.5px] md:text-xs" : "text-[10px] md:text-xs"
+                                        "font-mono font-bold uppercase text-primary mb-1 md:mb-2",
+                                        isIndic
+                                            ? "text-[9.5px] tracking-normal md:text-xs md:tracking-wider"
+                                            : "text-[9.5px] tracking-[0.04em] sm:text-[10px] sm:tracking-wider md:text-xs"
                                     )}
                                 >
-                                    {activeStation
+                                    {(activeStation
                                         ? t("staffKicker", {
                                               station: stationKickerLabel,
                                               count: formattedCount,
                                           })
-                                        : t("kicker", { count: formattedCount })}
+                                        : t("kicker", { count: formattedCount })
+                                    ).replace(/(\d)\s+(Offices)\b/i, "$1\u00A0$2")}
                                 </p>
                                 <h1
                                     className={cn(

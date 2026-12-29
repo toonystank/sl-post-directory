@@ -154,13 +154,13 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
                     )}
                 </div>
 
-                {/* Controlling Office & RMSC Routing Strip */}
+                {/* Controlling Office & RMSC Routing Strip (stacks cleanly on mobile so long TPO hubs never squeeze Controlling Office) */}
                 {(ctrl || office.rmsc) && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/45 px-2.5 py-1.5 text-[11px] sm:text-xs">
+                    <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 rounded-lg bg-muted/45 px-2.5 py-1.5 text-[11px] sm:text-xs">
                         {ctrl ? (
                             <Link
                                 href={`/office/${ctrl.slug}`}
-                                className="tap inline-flex items-center gap-1.5 min-w-0 font-semibold text-foreground hover:text-primary"
+                                className="tap inline-flex items-center gap-1.5 min-w-0 max-w-full font-semibold text-foreground hover:text-primary"
                             >
                                 <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
                                 <span className="text-muted-foreground shrink-0">{tOffice("controlledBy")}:</span>
@@ -179,14 +179,14 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
                                 )}
                             </Link>
                         ) : (
-                            <span className="font-mono text-[11px] text-muted-foreground">
+                            <span className="font-mono text-[11px] text-muted-foreground truncate">
                                 {tOffice("rmsc")}: <strong className="text-foreground">{office.rmsc}</strong>
                             </span>
                         )}
 
                         {ctrl && office.rmsc && (
-                            <span className="font-mono text-[10px] font-semibold text-muted-foreground shrink-0">
-                                {office.rmsc}
+                            <span className="font-mono text-[10px] font-semibold text-muted-foreground truncate sm:shrink-0">
+                                {tOffice("rmsc")}: {office.rmsc}
                             </span>
                         )}
                     </div>

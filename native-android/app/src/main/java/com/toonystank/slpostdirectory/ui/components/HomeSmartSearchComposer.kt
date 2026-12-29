@@ -5,11 +5,9 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -22,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +29,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -65,12 +67,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -81,9 +85,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.HolidaysEngine
 import com.toonystank.slpostdirectory.data.NativeSmartIntent
+import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesEngine
 import com.toonystank.slpostdirectory.data.SmartPredictChip
@@ -101,6 +108,7 @@ import com.toonystank.slpostdirectory.data.SmartSearchEngine
 import com.toonystank.slpostdirectory.data.countryFlagEmoji
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
+import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
 import com.toonystank.slpostdirectory.ui.theme.servicePaletteFor
 import kotlinx.coroutines.delay
 
@@ -155,9 +163,11 @@ fun HomeSmartSearchComposer(
     smartIntent: NativeSmartIntent?,
     predictChips: List<SmartPredictChip>,
     officeMatches: List<PostOfficeRecord>,
+    officeSuggestions: List<OfficeSuggestionHint> = emptyList(),
     ratesEngine: RatesEngine,
     currency: String,
     lkrPerUsd: Double,
+    isListScrolling: Boolean = false,
     onQueryChange: (String) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
     onOverrideWeight: (Int) -> Unit,
@@ -174,34 +184,64 @@ fun HomeSmartSearchComposer(
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
+    val perf = LocalPerformanceConfig.current
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val context = LocalContext.current
+    val bezelBrush = remember(colors.bezelTop, colors.bezelBottom) {
+        Brush.verticalGradient(listOf(colors.bezelTop, colors.bezelBottom))
+    }
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
     val examples = remember(strings.code) { cyclingExamplesFor(strings.code) }
     var exampleIndex by remember(strings.code) { mutableIntStateOf(0) }
+    var isInputFocused by remember { mutableStateOf(false) }
+    var pendingFocus by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    var imeWasEverVisible by remember { mutableStateOf(false) }
 
-    val expanded = isExpanded || query.isNotEmpty()
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) imeWasEverVisible = true
+    }
+
+    val expanded = isExpanded
     val isTrackingIntent = smartIntent is NativeSmartIntent.Tracking
+    val isKeyboardShowing = if (imeWasEverVisible) imeVisible else isInputFocused
 
-    LaunchedEffect(expanded, strings.code) {
-        if (expanded) return@LaunchedEffect
+    fun openSearchAndKeyboard() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        pendingFocus = true
+        onExpandedChange(true)
+        runCatching { focusRequester.requestFocus() }
+        keyboardController?.show()
+    }
+
+    fun closeSearchAndKeyboard() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        pendingFocus = false
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        onExpandedChange(false)
+    }
+
+    // Guarantee soft keyboard opens reliably on 1st tap across all Android OEM IMEs
+    LaunchedEffect(expanded, pendingFocus) {
+        if (expanded && pendingFocus) {
+            pendingFocus = false
+            runCatching { focusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(expanded, strings.code, isListScrolling, perf.reduceMotion) {
+        if (expanded || isListScrolling || perf.reduceMotion) return@LaunchedEffect
         while (true) {
             delay(2800)
             exampleIndex = (exampleIndex + 1) % examples.size
         }
     }
-
-    // Smooth GPU zoom from panoramic (0.36x) to centered full-facade (0.94x).
-    // wrapContentSize(BottomCenter, unbounded = true) pins the exact bottom-center of the
-    // fixed 6:1 image (960x160dp) to the bottom-center of the card at ANY height (52dp..400dp),
-    // so the 1894 clocktower is crisp in collapsed mode AND never distorts when typing!
-    val artScale by animateFloatAsState(
-        targetValue = if (expanded) 0.94f else 0.36f,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "nuwaraEliyaScale",
-    )
 
     val quickSuggestions = remember(query, searchHistory) {
         if (query.isNotEmpty()) emptyList()
@@ -264,28 +304,21 @@ fun HomeSmartSearchComposer(
                 .background(colors.bezelLip),
         )
 
-        // Red Bezel Spotlight Frame
+        // Red Bezel Spotlight Frame (hugs the inner card directly with no independent laggy size animation)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(19.dp))
-                .background(Brush.verticalGradient(listOf(colors.bezelTop, colors.bezelBottom)))
-                .padding(7.dp)
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                ),
+                .background(bezelBrush)
+                .padding(7.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Top Bezel Row: Yellow SEARCH pill + hint
+            // Top Bezel Row: Yellow SEARCH pill + hint (1st tap opens search + keyboard; tapping again toggles closed)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        onExpandedChange(true)
-                        runCatching { focusRequester.requestFocus() }
+                        if (expanded) closeSearchAndKeyboard() else openSearchAndKeyboard()
                     }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -338,36 +371,73 @@ fun HomeSmartSearchComposer(
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.card),
                 ) {
-                    // Exact 1894 Nuwara Eliya Post Office anchored at BottomCenter with FIXED 6:1 dimensions!
-                    // wrapContentSize(unbounded = true) aligns exact bottom-center even when parent is 52dp tall!
+                    // Exact 1894 Nuwara Eliya Post Office anchored at BottomCenter with zero BoxWithConstraints subcomposition
+                    // and a single drawWithCache edge-feather overlay (replacing 3 stacked full-bleed Box overlays).
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .clipToBounds(),
                     ) {
-                        NuwaraEliyaBackdrop(
-                            contentScale = ContentScale.FillBounds,
+                        val collapsedScale = 0.36f
+                        val wideExpandedScale = ((screenWidth - 46.dp) / 960.dp).coerceIn(0.94f, 1.25f)
+                        val artScaleState = animateFloatAsState(
+                            targetValue = if (expanded) wideExpandedScale else collapsedScale,
+                            animationSpec = if (perf.animateSearchTransitions) {
+                                tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                            } else {
+                                snap()
+                            },
+                            label = "nuwaraEliyaScale",
+                        )
+
+                        Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .wrapContentSize(align = Alignment.BottomCenter, unbounded = true)
                                 .size(width = 960.dp, height = 160.dp)
                                 .graphicsLayer {
                                     transformOrigin = TransformOrigin(0.5f, 1f)
-                                    scaleX = artScale
-                                    scaleY = artScale
+                                    val s = artScaleState.value
+                                    scaleX = s
+                                    scaleY = s
                                 },
-                        )
-                    }
-                    if (colors.isDark) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(Color(0xFF14110E).copy(alpha = 0.30f)),
-                        )
+                        ) {
+                            val cardColor = colors.card
+                            val isDarkTheme = colors.isDark
+                            NuwaraEliyaBackdrop(
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .drawWithCache {
+                                        val hBrush = Brush.horizontalGradient(
+                                            0.00f to cardColor,
+                                            0.20f to cardColor.copy(alpha = 0f),
+                                            0.80f to cardColor.copy(alpha = 0f),
+                                            1.00f to cardColor,
+                                        )
+                                        val vBrush = Brush.verticalGradient(
+                                            0.00f to cardColor.copy(alpha = if (isDarkTheme) 0.80f else 0.42f),
+                                            0.30f to cardColor.copy(alpha = 0f),
+                                            1.00f to Color.Transparent,
+                                        )
+                                        val darkScrim = if (isDarkTheme) cardColor.copy(alpha = 0.46f) else Color.Transparent
+                                        onDrawWithContent {
+                                            drawContent()
+                                            if (isDarkTheme) {
+                                                drawRect(darkScrim)
+                                            }
+                                            drawRect(hBrush)
+                                            drawRect(vBrush)
+                                        }
+                                    },
+                            )
+                        }
                     }
 
-                    // Inner shell: Input Row + Collapsible Tray
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    // Inner shell: Input Row + Collapsible Tray (no animateContentSize fighting AnimatedVisibility!)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -380,15 +450,13 @@ fun HomeSmartSearchComposer(
                                     },
                                 )
                                 .clickable(enabled = !expanded) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onExpandedChange(true)
-                                    runCatching { focusRequester.requestFocus() }
+                                    openSearchAndKeyboard()
                                 }
                                 .padding(horizontal = 9.dp, vertical = if (expanded) 10.dp else 7.dp),
                             verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            // Leading circular search/context badge
+                            // Leading circular search/context badge (toggles open/closed)
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
@@ -398,7 +466,10 @@ fun HomeSmartSearchComposer(
                                         1.dp,
                                         if (isTrackingIntent) colors.primary else colors.frame.copy(alpha = 0.4f),
                                         CircleShape,
-                                    ),
+                                    )
+                                    .clickable {
+                                        if (expanded) closeSearchAndKeyboard() else openSearchAndKeyboard()
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -422,6 +493,7 @@ fun HomeSmartSearchComposer(
                             }
 
                             // Center input / Cycling Placeholder
+                            // Keep BasicTextField ALWAYS composed so FocusRequester is ready on the very 1st tap!
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -444,44 +516,87 @@ fun HomeSmartSearchComposer(
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(colors.card.copy(alpha = if (colors.isDark) 0.78f else 0.86f))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
-                                } else {
-                                    if (query.isEmpty()) {
-                                        Text(
-                                            text = "Office, postcode, country + weight, rates, or barcode...",
-                                            color = colors.mutedForeground.copy(alpha = 0.9f),
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            lineHeight = 18.sp,
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = query,
-                                        onValueChange = {
-                                            if (!isExpanded) onExpandedChange(true)
-                                            onQueryChange(it)
-                                        },
-                                        maxLines = 2,
-                                        textStyle = TextStyle(
-                                            color = colors.foreground,
-                                            fontFamily = if (isTrackingIntent) FontFamily.Monospace else FontFamily.SansSerif,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            lineHeight = 20.sp,
-                                        ),
-                                        cursorBrush = SolidColor(colors.primary),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                        keyboardActions = KeyboardActions(onSearch = {
-                                            focusManager.clearFocus()
-                                            onSubmit()
-                                        }),
+                                } else if (!expanded && query.isNotEmpty()) {
+                                    Text(
+                                        text = query,
+                                        color = colors.foreground,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(focusRequester)
-                                            .onFocusChanged { st ->
-                                                if (st.isFocused && !isExpanded) onExpandedChange(true)
-                                            },
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.card.copy(alpha = if (colors.isDark) 0.82f else 0.90f))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                } else if (query.isEmpty()) {
+                                    Text(
+                                        text = "Office, postcode, country + weight, rates, or barcode...",
+                                        color = colors.mutedForeground.copy(alpha = 0.9f),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 18.sp,
+                                    )
+                                }
+
+                                BasicTextField(
+                                    value = query,
+                                    onValueChange = {
+                                        if (!isExpanded) onExpandedChange(true)
+                                        onQueryChange(it)
+                                    },
+                                    maxLines = if (expanded) 2 else 1,
+                                    textStyle = TextStyle(
+                                        color = if (expanded) colors.foreground else Color.Transparent,
+                                        fontFamily = if (isTrackingIntent) FontFamily.Monospace else FontFamily.SansSerif,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = 20.sp,
+                                    ),
+                                    cursorBrush = SolidColor(if (expanded) colors.primary else Color.Transparent),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        onSubmit()
+                                    }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                        .graphicsLayer { alpha = if (expanded) 1f else 0f }
+                                        .onFocusChanged { st ->
+                                            isInputFocused = st.isFocused
+                                            if (st.isFocused && !isExpanded) onExpandedChange(true)
+                                        },
+                                )
+
+                                // When collapsed, tapping anywhere on the input area opens search + keyboard on 1st tap.
+                                // When expanded & empty & keyboard is already showing, tapping again toggles closed.
+                                if (!expanded) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = { openSearchAndKeyboard() },
+                                            ),
+                                    )
+                                } else if (query.isEmpty() && isKeyboardShowing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = { closeSearchAndKeyboard() },
+                                            ),
                                     )
                                 }
                             }
@@ -513,9 +628,7 @@ fun HomeSmartSearchComposer(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(colors.primary)
                                         .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onExpandedChange(true)
-                                            runCatching { focusRequester.requestFocus() }
+                                            openSearchAndKeyboard()
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -534,12 +647,14 @@ fun HomeSmartSearchComposer(
                                         .background(colors.card.copy(alpha = 0.96f))
                                         .border(1.dp, colors.frame.copy(alpha = 0.5f), RoundedCornerShape(7.dp))
                                         .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (query.isNotEmpty()) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onQueryChange("")
+                                                pendingFocus = true
+                                                runCatching { focusRequester.requestFocus() }
+                                                keyboardController?.show()
                                             } else {
-                                                focusManager.clearFocus()
-                                                onExpandedChange(false)
+                                                closeSearchAndKeyboard()
                                             }
                                         },
                                     contentAlignment = Alignment.Center,
@@ -555,11 +670,7 @@ fun HomeSmartSearchComposer(
                         }
 
                         // Expanded Tray: History Chips / Predictive Chips / Rich Flush Smart Previews / Action Footer
-                        AnimatedVisibility(
-                            visible = expanded,
-                            enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                            exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
-                        ) {
+                        val trayContent: @Composable () -> Unit = {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // 1. Empty Input: Recent History or Starter Chips (with generous transparent backdrop breathing room!)
                                 if (query.isEmpty() && quickSuggestions.isNotEmpty()) {
@@ -760,6 +871,9 @@ fun HomeSmartSearchComposer(
                                     is NativeSmartIntent.Cod -> {
                                         // Full-bleed vibrant Money-Green COD strip (zero double-box!)
                                         val q = smartIntent.quote
+                                        val feeShortfall = if (q.error == null && smartIntent.codAmount < q.totalCost) {
+                                            q.totalCost - smartIntent.codAmount
+                                        } else 0
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -795,7 +909,7 @@ fun HomeSmartSearchComposer(
                                                             maxLines = 1,
                                                         )
                                                         Text(
-                                                            text = q.error ?: "${ratesEngine.formatWeight(smartIntent.weightGrams)} · Collect Rs. %,d".format(smartIntent.codAmount),
+                                                            text = "${ratesEngine.formatWeight(smartIntent.weightGrams)} · Collect Rs. %,d".format(smartIntent.codAmount),
                                                             color = Color.White.copy(alpha = 0.85f),
                                                             fontFamily = FontFamily.Monospace,
                                                             fontSize = 10.5.sp,
@@ -822,14 +936,69 @@ fun HomeSmartSearchComposer(
                                                 }
                                             }
 
+                                            if (q.error != null) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(colors.secondary)
+                                                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.WarningAmber,
+                                                        contentDescription = null,
+                                                        tint = colors.secondaryForeground,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                    Text(
+                                                        text = q.error,
+                                                        color = colors.secondaryForeground,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                }
+                                            }
+
                                             // 3 Compact Fee Pills inside the green band
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             ) {
-                                                SearchCodMiniPill("SLP COURIER", if (q.error == null) ratesEngine.formatMoney(q.courierFee, currency, lkrPerUsd) else "—", Modifier.weight(1f))
+                                                SearchCodMiniPill(
+                                                    "SLP COURIER",
+                                                    if (q.courierFee > 0) ratesEngine.formatMoney(q.courierFee, currency, lkrPerUsd) else "—",
+                                                    Modifier.weight(1f),
+                                                )
                                                 SearchCodMiniPill("PMT MO FEE", if (q.error == null) ratesEngine.formatMoney(q.moneyOrderFee, currency, lkrPerUsd) else "—", Modifier.weight(1f))
                                                 SearchCodMiniPill("COD FEE", if (q.error == null) ratesEngine.formatMoney(q.codServiceFee, currency, lkrPerUsd) else "—", Modifier.weight(1f))
+                                            }
+
+                                            if (q.error == null && q.subPostOfficeWarning) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color.Black.copy(alpha = 0.20f))
+                                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.WarningAmber,
+                                                        contentDescription = null,
+                                                        tint = colors.secondary,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                    Text(
+                                                        text = "Sub-Post Offices cap COD at Rs. 25,000. Use a Main Post Office up to Rs. 100,000.",
+                                                        color = Color.White.copy(alpha = 0.94f),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        lineHeight = 13.5.sp,
+                                                    )
+                                                }
                                             }
 
                                             // Quick interactive Weight Chips inside COD card
@@ -880,7 +1049,7 @@ fun HomeSmartSearchComposer(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Column {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                                     Text(
                                                         text = "NET PAYOUT",
                                                         color = Color.White.copy(alpha = 0.78f),
@@ -895,6 +1064,15 @@ fun HomeSmartSearchComposer(
                                                         fontSize = 14.sp,
                                                         fontWeight = FontWeight.Black,
                                                     )
+                                                    if (feeShortfall > 0) {
+                                                        Text(
+                                                            text = "Fees exceed collect by ${ratesEngine.formatMoney(feeShortfall, currency, lkrPerUsd)}",
+                                                            color = colors.secondary,
+                                                            fontSize = 9.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            lineHeight = 12.sp,
+                                                        )
+                                                    }
                                                 }
                                                 Row(
                                                     modifier = Modifier
@@ -903,9 +1081,9 @@ fun HomeSmartSearchComposer(
                                                         .clickable {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             focusManager.clearFocus()
-                                                            onOpenCalculator("cod", null, smartIntent.weightGrams, smartIntent.codAmount)
+                                                            onOpenCalculator("cod", null, smartIntent.weightGrams, smartIntent.codAmount.coerceIn(100, 100_000))
                                                         }
-                                                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                                                        .padding(horizontal = 11.dp, vertical = 8.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
@@ -1395,6 +1573,69 @@ fun HomeSmartSearchComposer(
                                                 fontSize = 10.sp,
                                             )
                                         }
+                                        if (officeSuggestions.isNotEmpty()) {
+                                            FlowRow(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colors.secondary.copy(alpha = 0.16f))
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                itemVerticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                val hintPrefix = if (officeSuggestions.first().kind == "did_you_mean") {
+                                                    when (strings.code) {
+                                                        "si" -> "ඔබ අදහස් කළේ:"
+                                                        "ta" -> "நீங்கள் தேடியது:"
+                                                        else -> "Did you mean:"
+                                                    }
+                                                } else {
+                                                    when (strings.code) {
+                                                        "si" -> "මෙයද ගැළපේ:"
+                                                        "ta" -> "இதும் பொருந்தும்:"
+                                                        else -> "Also matching:"
+                                                    }
+                                                }
+                                                Text(
+                                                    text = hintPrefix,
+                                                    color = colors.mutedForeground,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                officeSuggestions.forEach { hint ->
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .background(colors.card)
+                                                            .border(1.dp, colors.frame, CircleShape)
+                                                            .clickable {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                onQueryChange(hint.term)
+                                                            }
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = hint.term,
+                                                            color = colors.foreground,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                        )
+                                                        if (hint.postalCode.isNotBlank()) {
+                                                            Text(
+                                                                text = hint.postalCode,
+                                                                color = colors.mutedForeground,
+                                                                fontFamily = FontFamily.Monospace,
+                                                                fontSize = 9.5.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                                        }
                                         officeMatches.forEachIndexed { idx, office ->
                                             val st = remember(office.id, strings.code) {
                                                 HolidaysEngine.getOfficeStatus(office, strings.code)
@@ -1483,8 +1724,15 @@ fun HomeSmartSearchComposer(
                                     }
                                 }
 
-                                // 5. Expanded Action Footer: Paste | Scan | Search / Track
+                                // 5. Expanded Action Footer: Paste | Scan | Search / Track (44dp touch targets for crisp mobile taps)
                                 HorizontalDivider(thickness = 1.5.dp, color = colors.frame.copy(alpha = 0.22f))
+                                val submitLabel = when (smartIntent) {
+                                    is NativeSmartIntent.Tracking -> "Track"
+                                    is NativeSmartIntent.Cod -> "Calculate"
+                                    is NativeSmartIntent.International, is NativeSmartIntent.Domestic -> "Rates"
+                                    is NativeSmartIntent.Tool -> "Open"
+                                    null -> "Search"
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1496,7 +1744,7 @@ fun HomeSmartSearchComposer(
                                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Row(
                                             modifier = Modifier
-                                                .height(38.dp)
+                                                .height(44.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(colors.card)
                                                 .border(BorderStroke(1.5.dp, colors.frame), RoundedCornerShape(8.dp))
@@ -1510,17 +1758,17 @@ fun HomeSmartSearchComposer(
                                                         Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
                                                     }
                                                 }
-                                                .padding(horizontal = 10.dp),
+                                                .padding(horizontal = 11.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
-                                            Icon(Icons.Outlined.ContentPaste, null, tint = colors.foreground, modifier = Modifier.size(14.dp))
-                                            Text(strings.paste, color = colors.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Icon(Icons.Outlined.ContentPaste, null, tint = colors.foreground, modifier = Modifier.size(15.dp))
+                                            Text(strings.paste, color = colors.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                         }
 
                                         Row(
                                             modifier = Modifier
-                                                .height(38.dp)
+                                                .height(44.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(colors.secondary)
                                                 .border(BorderStroke(1.5.dp, colors.frame), RoundedCornerShape(8.dp))
@@ -1529,18 +1777,18 @@ fun HomeSmartSearchComposer(
                                                     focusManager.clearFocus()
                                                     onOpenScanner()
                                                 }
-                                                .padding(horizontal = 11.dp),
+                                                .padding(horizontal = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Icon(Icons.Outlined.CameraAlt, null, tint = colors.secondaryForeground, modifier = Modifier.size(15.dp))
-                                            Text("Scan", color = colors.secondaryForeground, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                            Text("Scan", color = colors.secondaryForeground, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
                                         }
                                     }
 
                                     Row(
                                         modifier = Modifier
-                                            .height(38.dp)
+                                            .height(44.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(colors.primary)
                                             .border(BorderStroke(1.5.dp, colors.frame), RoundedCornerShape(8.dp))
@@ -1549,25 +1797,41 @@ fun HomeSmartSearchComposer(
                                                 focusManager.clearFocus()
                                                 onSubmit()
                                             }
-                                            .padding(horizontal = 14.dp),
+                                            .padding(horizontal = 16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Icon(
-                                            imageVector = if (isTrackingIntent) Icons.Outlined.Inventory2 else Icons.Outlined.Search,
+                                            imageVector = when (smartIntent) {
+                                                is NativeSmartIntent.Tracking -> Icons.Outlined.Inventory2
+                                                is NativeSmartIntent.Cod -> Icons.Outlined.Payments
+                                                else -> Icons.Outlined.Search
+                                            },
                                             contentDescription = null,
                                             tint = colors.primaryForeground,
                                             modifier = Modifier.size(15.dp),
                                         )
                                         Text(
-                                            text = if (isTrackingIntent) "Track" else "Search",
+                                            text = submitLabel,
                                             color = colors.primaryForeground,
-                                            fontSize = 12.5.sp,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                     }
                                 }
                             }
+                        }
+
+                        if (perf.animateSearchTransitions) {
+                            AnimatedVisibility(
+                                visible = expanded,
+                                enter = expandVertically(tween(160, easing = FastOutSlowInEasing)) + fadeIn(tween(140)),
+                                exit = shrinkVertically(tween(130)) + fadeOut(tween(100)),
+                            ) {
+                                trayContent()
+                            }
+                        } else if (expanded) {
+                            trayContent()
                         }
                     }
                 }

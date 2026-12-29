@@ -1,5 +1,9 @@
 package com.toonystank.slpostdirectory.ui.components
 
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -42,10 +46,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -57,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.R
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
+import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -230,104 +237,357 @@ fun PillarBoxArt(
 }
 
 /**
- * Sri Lanka Post Circular Date Stamp (CDS) postmark (matches Postmark.tsx).
+ * Authentic Sri Lanka Post Circular Date Stamp (CDS) postmark (matches Postmark.tsx).
+ * Draws concentric double outer rim, cardinal ticks, 5-point postal stars, curved outer-ring
+ * inscriptions, clipped double steel-handstamp bridge bars, and proportionally scaled typography
+ * directly on nativeCanvas so text never cramps, overlaps, or breaks under system font scaling.
  */
 @Composable
 fun PostmarkStamp(
     code: String,
     label: String = "SRI LANKA",
-    size: Dp = 58.dp,
-    rotateDegrees: Float = -10f,
+    size: Dp = 76.dp,
+    rotateDegrees: Float = -9f,
     toneRed: Boolean = false,
+    subLabel: String = "",
+    lowerLabel: String = "SL POST",
+    bottomLabel: String = "SRI LANKA",
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLankaPostColors.current
     val ink = if (toneRed) colors.primary else colors.foreground
+    val displayCode = code.trim().ifBlank { "LK" }.uppercase()
+    val cleanLabel = label.trim().uppercase()
+    val topInscription = when {
+        cleanLabel.isBlank() -> "SRI LANKA · POST"
+        cleanLabel.contains("POST") ||
+            cleanLabel.contains("GPO") ||
+            cleanLabel.contains("TARIFF") ||
+            cleanLabel.length > 10 -> cleanLabel.take(18)
+        else -> "$cleanLabel · POST"
+    }
+    val bottomInscription = bottomLabel.trim().uppercase().ifBlank { "SRI LANKA" }
+    val upperCrescentText = subLabel.trim().uppercase().take(10)
+    val lowerCrescentText = lowerLabel.trim().uppercase().take(10)
 
-    Box(
+    Spacer(
         modifier = modifier
             .size(size)
-            .rotate(rotateDegrees),
-        contentAlignment = Alignment.Center,
-    ) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val c = Offset(this.size.width / 2f, this.size.height / 2f)
-                    val rOuter = this.size.minDimension * 0.47f
-                    val rMid = this.size.minDimension * 0.43f
-                    val rInner = this.size.minDimension * 0.28f
-                    val yTop = c.y - rInner * 0.42f
-                    val yBot = c.y + rInner * 0.42f
-                    val dx = rInner * 0.88f
+            .rotate(rotateDegrees)
+            .drawWithCache {
+                val minDim = this.size.minDimension
+                val u = minDim / 100f
+                val cx = this.size.width / 2f
+                val cy = this.size.height / 2f
 
-                    val starsPath = Path().apply {
-                        val outerR = this@drawWithCache.size.minDimension * 0.032f
-                        val innerR = outerR * 0.45f
-                        listOf(c.x - (rOuter + rInner) / 2f, c.x + (rOuter + rInner) / 2f).forEach { sx ->
-                            for (i in 0 until 10) {
-                                val a = -PI / 2 + i * PI / 5
-                                val rad = if (i % 2 == 0) outerR else innerR
-                                val px = sx + (cos(a) * rad).toFloat()
-                                val py = c.y + (sin(a) * rad).toFloat()
-                                if (i == 0) moveTo(px, py) else lineTo(px, py)
-                            }
-                            close()
+                val rOuter = 47.0f * u
+                val rMid = 43.6f * u
+                val rCore = 27.6f * u
+                val rClip = 27.1f * u
+                val rRingCenter = (rMid + rCore) / 2f // 35.6u
+
+                val inkWash = ink.copy(alpha = if (colors.isDark) 0.08f else 0.04f)
+                val inkOuter = ink.copy(alpha = 0.90f)
+                val inkMid = ink.copy(alpha = 0.70f)
+                val inkTick = ink.copy(alpha = 0.52f)
+                val inkCore = ink.copy(alpha = 0.86f)
+                val inkHairline = ink.copy(alpha = 0.62f)
+                val inkGuide = ink.copy(alpha = 0.45f)
+
+                val sOuter = Stroke(width = 2.35f * u)
+                val sMid = Stroke(width = 0.85f * u)
+                val sCore = Stroke(width = 1.45f * u)
+
+                // Native clip path for double steel-handstamp bridge bars inside the inner core
+                val coreClipPath = android.graphics.Path().apply {
+                    addCircle(cx, cy, rClip, android.graphics.Path.Direction.CW)
+                }
+
+                val bridgeOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = inkCore.toArgb()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.4f * u
+                }
+                val bridgeHairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = inkHairline.toArgb()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.58f * u
+                }
+
+                val boldMono = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+
+                // Curved top ring inscription (clockwise, baseline at r=34.1u, centered symmetrically in annular track)
+                val rTopArc = 34.1f * u
+                val topArcPath = android.graphics.Path().apply {
+                    addArc(
+                        RectF(cx - rTopArc, cy - rTopArc, cx + rTopArc, cy + rTopArc),
+                        198f,
+                        144f,
+                    )
+                }
+                val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ink.copy(alpha = 0.92f).toArgb()
+                    typeface = boldMono
+                    textAlign = Paint.Align.CENTER
+                    isSubpixelText = true
+                    letterSpacing = 0.11f
+                    textSize = (if (topInscription.length > 14) 5.8f else 6.5f) * u
+                }
+                val maxTopArcLen = rTopArc * (132f * PI.toFloat() / 180f)
+                val measuredTop = topPaint.measureText(topInscription)
+                if (measuredTop > maxTopArcLen && measuredTop > 0f) {
+                    topPaint.textSize = (topPaint.textSize * (maxTopArcLen / measuredTop)).coerceAtLeast(4.2f * u)
+                }
+
+                // Curved bottom ring inscription (counter-clockwise, reads upright L->R, baseline at r=37.4u)
+                val rBotArc = 37.4f * u
+                val botArcPath = android.graphics.Path().apply {
+                    addArc(
+                        RectF(cx - rBotArc, cy - rBotArc, cx + rBotArc, cy + rBotArc),
+                        162f,
+                        -144f,
+                    )
+                }
+                val botPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ink.copy(alpha = 0.88f).toArgb()
+                    typeface = boldMono
+                    textAlign = Paint.Align.CENTER
+                    isSubpixelText = true
+                    letterSpacing = 0.14f
+                    textSize = 6.1f * u
+                }
+                val maxBotArcLen = rBotArc * (132f * PI.toFloat() / 180f)
+                val measuredBot = botPaint.measureText(bottomInscription)
+                if (measuredBot > maxBotArcLen && measuredBot > 0f) {
+                    botPaint.textSize = (botPaint.textSize * (maxBotArcLen / measuredBot)).coerceAtLeast(4.2f * u)
+                }
+
+                // Central postal code inside bridge band (y = 40.3u .. 59.7u)
+                val codePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ink.toArgb()
+                    typeface = boldMono
+                    isFakeBoldText = true
+                    textAlign = Paint.Align.CENTER
+                    isSubpixelText = true
+                    letterSpacing = 0.06f
+                    textSize = when {
+                        displayCode.length <= 3 -> 13.4f * u
+                        displayCode.length <= 4 -> 12.6f * u
+                        displayCode.length == 5 -> 11.6f * u
+                        else -> 9.8f * u
+                    }
+                }
+                val maxCodeWidth = 44.0f * u
+                val measuredCode = codePaint.measureText(displayCode)
+                if (measuredCode > maxCodeWidth && measuredCode > 0f) {
+                    codePaint.textSize = (codePaint.textSize * (maxCodeWidth / measuredCode)).coerceAtLeast(7.2f * u)
+                }
+                val codeBounds = Rect()
+                codePaint.getTextBounds(displayCode, 0, displayCode.length, codeBounds)
+                val codeBaselineY = cy - codeBounds.exactCenterY()
+
+                // Upper inner crescent text (centered cleanly at y = 31.4u)
+                val upperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ink.copy(alpha = 0.86f).toArgb()
+                    typeface = boldMono
+                    textAlign = Paint.Align.CENTER
+                    isSubpixelText = true
+                    letterSpacing = 0.08f
+                    textSize = 5.4f * u
+                }
+                var upperBaselineY = cy - 18.6f * u
+                if (upperCrescentText.isNotEmpty()) {
+                    val maxUpperWidth = 31.5f * u
+                    val mUp = upperPaint.measureText(upperCrescentText)
+                    if (mUp > maxUpperWidth && mUp > 0f) {
+                        upperPaint.textSize = (upperPaint.textSize * (maxUpperWidth / mUp)).coerceAtLeast(3.8f * u)
+                    }
+                    val upBounds = Rect()
+                    upperPaint.getTextBounds(upperCrescentText, 0, upperCrescentText.length, upBounds)
+                    upperBaselineY = (cy - 18.4f * u) - upBounds.exactCenterY()
+                }
+
+                // Lower inner crescent text (centered cleanly at y = 68.4u)
+                val lowerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ink.copy(alpha = 0.80f).toArgb()
+                    typeface = boldMono
+                    textAlign = Paint.Align.CENTER
+                    isSubpixelText = true
+                    letterSpacing = 0.08f
+                    textSize = 5.0f * u
+                }
+                var lowerBaselineY = cy + 18.4f * u
+                if (lowerCrescentText.isNotEmpty()) {
+                    val maxLowerWidth = 31.5f * u
+                    val mLo = lowerPaint.measureText(lowerCrescentText)
+                    if (mLo > maxLowerWidth && mLo > 0f) {
+                        lowerPaint.textSize = (lowerPaint.textSize * (maxLowerWidth / mLo)).coerceAtLeast(3.6f * u)
+                    }
+                    val loBounds = Rect()
+                    lowerPaint.getTextBounds(lowerCrescentText, 0, lowerCrescentText.length, loBounds)
+                    lowerBaselineY = (cy + 18.4f * u) - loBounds.exactCenterY()
+                }
+
+                val yTopOuter = cy - 11.6f * u
+                val yTopInner = cy - 9.7f * u
+                val yBotInner = cy + 9.7f * u
+                val yBotOuter = cy + 11.6f * u
+
+                // Rasterize the full circular date stamp once per size/theme/label into an offscreen bitmap
+                // so scrolling never re-runs clipPath + two drawTextOnPath calls on the GPU/Skia thread.
+                val bmpW = this.size.width.toInt().coerceIn(1, 1024)
+                val bmpH = this.size.height.toInt().coerceIn(1, 1024)
+                val bitmap = android.graphics.Bitmap.createBitmap(
+                    bmpW,
+                    bmpH,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+                val bc = android.graphics.Canvas(bitmap)
+                val scaleX = bmpW.toFloat() / this.size.width.coerceAtLeast(1f)
+                val scaleY = bmpH.toFloat() / this.size.height.coerceAtLeast(1f)
+                if (scaleX != 1f || scaleY != 1f) {
+                    bc.scale(scaleX, scaleY)
+                }
+
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                }
+                val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                }
+
+                // Subtle rubber-stamp ink wash + concentric outer/inner rings
+                fillPaint.color = inkWash.toArgb()
+                bc.drawCircle(cx, cy, rOuter, fillPaint)
+
+                strokePaint.color = inkOuter.toArgb()
+                strokePaint.strokeWidth = sOuter.width
+                bc.drawCircle(cx, cy, rOuter, strokePaint)
+
+                strokePaint.color = inkMid.toArgb()
+                strokePaint.strokeWidth = sMid.width
+                bc.drawCircle(cx, cy, rMid, strokePaint)
+
+                strokePaint.color = inkCore.toArgb()
+                strokePaint.strokeWidth = sCore.width
+                bc.drawCircle(cx, cy, rCore, strokePaint)
+
+                // Cardinal micro-ticks at 12 & 6 o'clock
+                strokePaint.color = inkTick.toArgb()
+                strokePaint.strokeWidth = 0.9f * u
+                bc.drawLine(cx, cy - rOuter, cx, cy - rMid, strokePaint)
+                bc.drawLine(cx, cy + rMid, cx, cy + rOuter, strokePaint)
+
+                // 5-point postal stars at 9 & 3 o'clock
+                val nativeStarsPath = android.graphics.Path().apply {
+                    val starOuter = 2.65f * u
+                    val starInner = starOuter * 0.44f
+                    listOf(cx - rRingCenter, cx + rRingCenter).forEach { sx ->
+                        for (i in 0 until 10) {
+                            val angle = -PI / 2.0 + i * PI / 5.0
+                            val rad = if (i % 2 == 0) starOuter else starInner
+                            val px = sx + (cos(angle) * rad).toFloat()
+                            val py = cy + (sin(angle) * rad).toFloat()
+                            if (i == 0) moveTo(px, py) else lineTo(px, py)
                         }
+                        close()
                     }
+                }
+                fillPaint.color = inkOuter.toArgb()
+                bc.drawPath(nativeStarsPath, fillPaint)
 
-                    val bg = colors.background
-                    val inkOuter = ink.copy(alpha = 0.88f)
-                    val inkMid = ink.copy(alpha = 0.65f)
-                    val inkInner = ink.copy(alpha = 0.82f)
-                    val sOuter = Stroke(width = 2.dp.toPx())
-                    val sMid = Stroke(width = 0.8.dp.toPx())
-                    val sInner = Stroke(width = 1.2.dp.toPx())
-                    val bridgeW = 1.1.dp.toPx()
-
-                    onDrawBehind {
-                        drawCircle(bg, rOuter, c)
-                        drawCircle(inkOuter, rOuter, c, style = sOuter)
-                        drawCircle(inkMid, rMid, c, style = sMid)
-                        drawCircle(inkInner, rInner, c, style = sInner)
-                        drawLine(inkInner, Offset(c.x - dx, yTop), Offset(c.x + dx, yTop), strokeWidth = bridgeW)
-                        drawLine(inkInner, Offset(c.x - dx, yBot), Offset(c.x + dx, yBot), strokeWidth = bridgeW)
-                        drawPath(starsPath, inkOuter)
+                if (upperCrescentText.isEmpty()) {
+                    val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = inkGuide.toArgb()
+                        style = Paint.Style.STROKE
+                        strokeWidth = 0.7f * u
+                        pathEffect = android.graphics.DashPathEffect(floatArrayOf(1.8f * u, 1.8f * u), 0f)
                     }
-                },
-        )
+                    val gr = 23.6f * u
+                    bc.drawArc(
+                        RectF(cx - gr, cy - gr, cx + gr, cy + gr),
+                        216f,
+                        108f,
+                        false,
+                        guidePaint,
+                    )
+                }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = label.take(12),
-                color = ink.copy(alpha = 0.85f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = if (size >= 64.dp) 5.5.sp else 4.6.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                lineHeight = 6.sp,
-            )
-            Text(
-                text = code.ifBlank { "LK" },
-                color = ink,
-                fontFamily = FontFamily.Monospace,
-                fontSize = if (size >= 64.dp) 10.5.sp else 8.8.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.4.sp,
-                maxLines = 1,
-                lineHeight = 11.sp,
-            )
-            Text(
-                text = "SL POST",
-                color = ink.copy(alpha = 0.72f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = if (size >= 64.dp) 5.2.sp else 4.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                lineHeight = 5.5.sp,
-            )
+                // Double steel-handstamp bridge bars clipped cleanly to inner core circle
+                bc.save()
+                bc.clipPath(coreClipPath)
+                bc.drawLine(cx - rCore, yTopOuter, cx + rCore, yTopOuter, bridgeOuterPaint)
+                bc.drawLine(cx - rCore, yTopInner, cx + rCore, yTopInner, bridgeHairPaint)
+                bc.drawLine(cx - rCore, yBotInner, cx + rCore, yBotInner, bridgeHairPaint)
+                bc.drawLine(cx - rCore, yBotOuter, cx + rCore, yBotOuter, bridgeOuterPaint)
+                bc.restore()
+
+                // Curved top & bottom annular ring inscriptions
+                bc.drawTextOnPath(topInscription, topArcPath, 0f, 0f, topPaint)
+                bc.drawTextOnPath(bottomInscription, botArcPath, 0f, 0f, botPaint)
+
+                // Central postal code & upper/lower crescent labels
+                bc.drawText(displayCode, cx, codeBaselineY, codePaint)
+                if (upperCrescentText.isNotEmpty()) {
+                    bc.drawText(upperCrescentText, cx, upperBaselineY, upperPaint)
+                }
+                if (lowerCrescentText.isNotEmpty()) {
+                    bc.drawText(lowerCrescentText, cx, lowerBaselineY, lowerPaint)
+                }
+
+                val cachedImage = bitmap.asImageBitmap()
+                val dstSize = androidx.compose.ui.unit.IntSize(
+                    this.size.width.toInt().coerceAtLeast(1),
+                    this.size.height.toInt().coerceAtLeast(1),
+                )
+
+                onDrawBehind {
+                    drawImage(image = cachedImage, dstSize = dstSize)
+                }
+            },
+    )
+}
+
+/**
+ * Clean perforated postal receipt tear-line that sits neatly inside a framed BrutalistCard
+ * without colliding with the outer 2dp card border.
+ */
+@Composable
+fun PostalReceiptDivider(
+    modifier: Modifier = Modifier,
+    topTint: Color = Color.Transparent,
+    bottomTint: Color = Color.Transparent,
+) {
+    val colors = LocalLankaPostColors.current
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(16.dp),
+    ) {
+        val cy = size.height / 2f
+        if (topTint != Color.Transparent) {
+            drawRect(color = topTint, topLeft = Offset.Zero, size = Size(size.width, cy))
         }
+        if (bottomTint != Color.Transparent) {
+            drawRect(color = bottomTint, topLeft = Offset(0f, cy), size = Size(size.width, size.height - cy))
+        }
+        val inset = 13.dp.toPx()
+        val dotR = 3.dp.toPx()
+        val ringStroke = Stroke(width = 1.dp.toPx())
+        val dashAlpha = if (colors.isDark) 0.52f else 0.34f
+        drawCircle(color = colors.background, radius = dotR, center = Offset(inset, cy))
+        drawCircle(color = colors.border, radius = dotR, center = Offset(inset, cy), style = ringStroke)
+        drawCircle(color = colors.background, radius = dotR, center = Offset(size.width - inset, cy))
+        drawCircle(color = colors.border, radius = dotR, center = Offset(size.width - inset, cy), style = ringStroke)
+        drawLine(
+            color = colors.frame.copy(alpha = dashAlpha),
+            start = Offset(inset + 9.dp.toPx(), cy),
+            end = Offset(size.width - inset - 9.dp.toPx(), cy),
+            strokeWidth = 1.3.dp.toPx(),
+            cap = StrokeCap.Round,
+            pathEffect = dash,
+        )
     }
 }
 
@@ -365,14 +625,19 @@ fun Tactile3DTile(
     selectedRingColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val perf = LocalPerformanceConfig.current
     val haptic = LocalHapticFeedback.current
-    val yOffset by animateDpAsState(
-        targetValue = if (isPressed) lipDepth - 1.dp else 0.dp,
-        animationSpec = tween(durationMillis = if (isPressed) 55 else 110),
-        label = "tactile3d",
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val yOffsetState = if (perf.animatePressSprings) {
+        val isPressed by interactionSource.collectIsPressedAsState()
+        animateDpAsState(
+            targetValue = if (isPressed) lipDepth - 1.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (isPressed) 55 else 110),
+            label = "tactile3d",
+        )
+    } else {
+        null
+    }
     val shape = RoundedCornerShape(cornerRadius)
 
     Box(
@@ -400,7 +665,13 @@ fun Tactile3DTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationY = yOffset.toPx() }
+                .then(
+                    if (yOffsetState != null) {
+                        Modifier.graphicsLayer { translationY = yOffsetState.value.toPx() }
+                    } else {
+                        Modifier
+                    },
+                )
                 .clip(shape)
                 .then(
                     if (selectedRingColor != null) {

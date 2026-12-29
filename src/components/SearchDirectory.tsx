@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Pin, Plus, Route, SlidersHorizontal, X } from "lucide-react";
+import { Pin, Plus, Route, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/navigation";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,7 @@ export default function SearchDirectory({
         offices,
         total,
         nextCursor,
+        suggestions,
         loading,
         initialLoading,
         isOfflineFallback,
@@ -643,6 +644,41 @@ export default function SearchDirectory({
                                 >
                                     {t("clearAll")}
                                 </button>
+                            </div>
+                        )}
+
+                        {query && !initialLoading && suggestions.length > 0 && (
+                            <div
+                                data-testid="search-did-you-mean"
+                                className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-foreground/30 bg-secondary/20 px-3 py-2 text-xs sm:text-sm"
+                            >
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-muted-foreground">
+                                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                                    <span>
+                                        {suggestions[0].kind === "did_you_mean"
+                                            ? t("didYouMean")
+                                            : t("alsoMatching")}
+                                        :
+                                    </span>
+                                </span>
+                                {suggestions.map((hint) => (
+                                    <button
+                                        key={`${hint.term}-${hint.postalCode ?? ""}`}
+                                        type="button"
+                                        onClick={() => {
+                                            triggerHaptic("light");
+                                            handleSuggestionClick(hint.term);
+                                        }}
+                                        className="tap inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-2.5 py-0.5 text-xs font-extrabold text-foreground shadow-[0_1px_0_0_hsl(var(--foreground))] hover:bg-secondary/45 transition-colors"
+                                    >
+                                        <span>{hint.term}</span>
+                                        {hint.postalCode && (
+                                            <span className="font-mono text-[10.5px] font-bold text-muted-foreground">
+                                                {hint.postalCode}
+                                            </span>
+                                        )}
+                                    </button>
+                                ))}
                             </div>
                         )}
 

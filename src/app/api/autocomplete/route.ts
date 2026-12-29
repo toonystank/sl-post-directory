@@ -2,6 +2,15 @@ import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { autocompleteLocalOffices } from "@/lib/local-sqlite";
 import { escapeSqlLike } from "@/lib/security";
 import { normalizePostalCode } from "@/lib/site";
+import {
+    buildSearchableOfficeMeta,
+    compareRankedOfficeResults,
+    generateSqlSearchVariants,
+    prepareOfficeQuery,
+    scoreOfficeMatch,
+    type RankedOfficeResult,
+} from "@/lib/office-search";
+import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
@@ -36,44 +45,95 @@ export async function GET(request: NextRequest) {
 
     try {
         let suggestions: string[] = [];
+        const pq = prepareOfficeQuery(q);
+        const sqlVariants = generateSqlSearchVariants(q);
+        const activeVariants = sqlVariants.length > 0 ? sqlVariants : [pq.cleanedTerm || q];
 
         if (mode === "name" || mode === "all") {
-            const isNumeric = /^\d+$/.test(q);
-            const strippedDigits = isNumeric ? q.replace(/^0+/, "") || q : q;
-            const escapedPrefix = escapeSqlLike(q) + "%";
-            // Find post offices using tiered matching (pg_trgm) + zero-padded postalCode prefix
-            const offices = await prisma.$queryRaw<{ name: string; postalCode: string }[]>`
-                SELECT name, "postalCode" FROM (
-                    SELECT DISTINCT name, "postalCode", similarity(name, ${q}) as sim
+            const isNumeric = pq.isNumeric;
+            const primary = pq.cleanedTerm || q;
+            const strippedDigits = isNumeric ? primary.replace(/^0+/, "") || primary : primary;
+            const escapedPrefix = escapeSqlLike(primary) + "%";
+
+            const variantConditions: Prisma.Sql[] = [
+                Prisma.sql`"postalCode" ILIKE ${escapedPrefix} ESCAPE '\\'`,
+                Prisma.sql`("postalCode" ~ '^[0-9]+$' AND LPAD("postalCode", 5, '0') ILIKE ${escapedPrefix} ESCAPE '\\')`,
+                Prisma.sql`"postalCode" = ${strippedDigits}`,
+            ];
+            for (const variant of activeVariants) {
+                const escapedVar = escapeSqlLike(variant);
+                if (/^\d{5}$/.test(variant)) {
+                    const strippedVar = variant.replace(/^0+/, "") || variant;
+                    variantConditions.push(
+                        Prisma.sql`("postalCode" ~ '^[0-9]+$' AND LPAD("postalCode", 5, '0') = ${variant})`,
+                        Prisma.sql`"postalCode" = ${strippedVar}`
+                    );
+                } else {
+                    variantConditions.push(
+                        Prisma.sql`name ILIKE ${escapedVar + "%"} ESCAPE '\\'`,
+                        Prisma.sql`name ILIKE ${"%" + escapedVar + "%"} ESCAPE '\\'`,
+                        Prisma.sql`similarity(name, ${variant}) > 0.18`
+                    );
+                }
+            }
+
+            const variantSimExpr = Prisma.join(
+                activeVariants.map((v) => Prisma.sql`similarity(name, ${v})`),
+                ", "
+            );
+            const whereClause = Prisma.join(variantConditions, " OR ");
+
+            // Fetch top 25 candidate offices across phonetic/alias variants and rank with Sri Lankan phonetic scorer
+            const offices = await prisma.$queryRaw<{ id: string; slug: string; name: string; postalCode: string }[]>`
+                SELECT id, slug, name, "postalCode" FROM (
+                    SELECT DISTINCT id, slug, name, "postalCode", GREATEST(${variantSimExpr}) as sim
                     FROM "PostOffice"
-                    WHERE name ILIKE ${escapedPrefix} ESCAPE '\'
-                       OR "postalCode" ILIKE ${escapedPrefix} ESCAPE '\'
-                       OR ("postalCode" ~ '^[0-9]+$' AND LPAD("postalCode", 5, '0') ILIKE ${escapedPrefix} ESCAPE '\')
-                       OR "postalCode" = ${strippedDigits}
-                       OR similarity(name, ${q}) > 0.15
+                    WHERE ${whereClause}
                 ) as subquery
-                ORDER BY
-                  CASE
-                    WHEN LOWER(name) = LOWER(${q}) OR ("postalCode" ~ '^[0-9]+$' AND LPAD("postalCode", 5, '0') = LPAD(${q}, 5, '0')) OR "postalCode" = ${strippedDigits} THEN 0
-                    WHEN name ILIKE ${escapedPrefix} ESCAPE '\' OR ("postalCode" ~ '^[0-9]+$' AND LPAD("postalCode", 5, '0') ILIKE ${escapedPrefix} ESCAPE '\') THEN 1
-                    ELSE 2
-                  END,
-                  sim DESC, name ASC
-                LIMIT 5;
+                ORDER BY sim DESC, name ASC
+                LIMIT 25;
             `;
-            suggestions = offices.map((o) => {
-                const code = normalizePostalCode(o.postalCode);
-                return isNumeric && code ? `${o.name} (${code})` : o.name;
-            });
+
+            const scored: RankedOfficeResult<{ name: string; postalCode: string }>[] = [];
+            for (const o of offices) {
+                const meta = buildSearchableOfficeMeta({
+                    id: o.id,
+                    slug: o.slug,
+                    name: o.name,
+                    postalCode: o.postalCode,
+                });
+                const m = scoreOfficeMatch(meta, pq, mode === "all" ? "all" : "name");
+                scored.push({
+                    item: o,
+                    meta,
+                    score: m?.score ?? 200,
+                    matchKind: m?.matchKind ?? "fuzzy",
+                    isCorrection: m?.isCorrection ?? true,
+                });
+            }
+            scored.sort(compareRankedOfficeResults);
+
+            const seenLabels = new Set<string>();
+            for (const entry of scored) {
+                const code = normalizePostalCode(entry.item.postalCode);
+                const label = isNumeric && code ? `${entry.item.name} (${code})` : entry.item.name;
+                if (!seenLabels.has(label)) {
+                    seenLabels.add(label);
+                    suggestions.push(label);
+                    if (suggestions.length >= 5) break;
+                }
+            }
 
             if (mode === "all" && suggestions.length < 5) {
                 const fields = await prisma.postOfficeField.findMany({
                     where: {
                         name: "Division",
-                        value: {
-                            startsWith: q,
-                            mode: "insensitive",
-                        },
+                        OR: activeVariants.map((v) => ({
+                            value: {
+                                startsWith: v,
+                                mode: "insensitive" as const,
+                            },
+                        })),
                     },
                     distinct: ["value"],
                     take: 5 - suggestions.length,
@@ -91,17 +151,19 @@ export async function GET(request: NextRequest) {
                 }
             }
         } else if (mode === "division") {
-            // Find distinct area names (Division fields) starting with 'q'
+            // Find distinct area names (Division fields) across phonetic variants
             const fields = await prisma.postOfficeField.findMany({
                 where: {
                     name: "Division",
-                    value: {
-                        startsWith: q,
-                        mode: "insensitive",
-                    },
+                    OR: activeVariants.map((v) => ({
+                        value: {
+                            contains: v,
+                            mode: "insensitive" as const,
+                        },
+                    })),
                 },
                 distinct: ["value"],
-                take: 5,
+                take: 10,
                 select: {
                     value: true,
                 },
@@ -109,7 +171,7 @@ export async function GET(request: NextRequest) {
                     value: "asc",
                 },
             });
-            suggestions = fields.map((f) => f.value);
+            suggestions = fields.map((f) => f.value).slice(0, 5);
         }
 
         return NextResponse.json(

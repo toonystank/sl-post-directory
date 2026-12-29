@@ -34,7 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
 import com.toonystank.slpostdirectory.ui.theme.rememberPerformanceConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.toonystank.slpostdirectory.data.AppPreferences
 import com.toonystank.slpostdirectory.data.GuideArticle
 import com.toonystank.slpostdirectory.data.NewsRepository
@@ -143,8 +145,8 @@ private fun LankaPostRootApp(
     var ratesBundle by remember { mutableStateOf<RatesAssetBundle?>(null) }
     var guides by remember { mutableStateOf<List<GuideArticle>>(emptyList()) }
     var refreshingNews by remember { mutableStateOf(false) }
-    var trackingHistory by remember { mutableStateOf(prefs.getTrackingHistory()) }
-    var searchHistory by remember { mutableStateOf(prefs.getSearchHistory()) }
+    var trackingHistory by remember { mutableStateOf<List<TrackingHistoryEntry>>(emptyList()) }
+    var searchHistory by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (themeMode) {
@@ -156,8 +158,16 @@ private fun LankaPostRootApp(
         onThemeChanged(effectiveDark)
     }
 
-    // Load lightweight assets immediately; yield briefly before parsing 2.57MB offices.json so first frame renders instantly on older devices
+    // Load lightweight assets & prefs history off the main thread; yield briefly before parsing 2.57MB offices.json
     LaunchedEffect(Unit) {
+        launch(Dispatchers.IO) {
+            val savedTrack = prefs.getTrackingHistory()
+            val savedSearch = prefs.getSearchHistory()
+            withContext(Dispatchers.Main) {
+                trackingHistory = savedTrack
+                searchHistory = savedSearch
+            }
+        }
         launch {
             ratesBundle = ratesEngine.loadBundle()
         }
@@ -259,19 +269,7 @@ private fun LankaPostRootApp(
                     }
 
                     val fadeMs = perf.routeFadeMs
-                    AnimatedContent(
-                        targetState = routeKey,
-                        transitionSpec = {
-                            if (fadeMs <= 0) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                fadeIn(tween(fadeMs, easing = FastOutSlowInEasing)) togetherWith
-                                    fadeOut(tween((fadeMs * 0.75f).toInt(), easing = FastOutSlowInEasing))
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        label = "mainRouteTransition",
-                    ) { targetRoute ->
+                    val renderRoute: @Composable (String) -> Unit = { targetRoute ->
                         saveableStateHolder.SaveableStateProvider(targetRoute) {
                             when {
                                 targetRoute.startsWith("office:") && officeStack.isNotEmpty() -> {
@@ -412,6 +410,24 @@ private fun LankaPostRootApp(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (fadeMs <= 0) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            renderRoute(routeKey)
+                        }
+                    } else {
+                        AnimatedContent(
+                            targetState = routeKey,
+                            transitionSpec = {
+                                fadeIn(tween(fadeMs, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween((fadeMs * 0.75f).toInt(), easing = FastOutSlowInEasing))
+                            },
+                            modifier = Modifier.weight(1f),
+                            label = "mainRouteTransition",
+                        ) { targetRoute ->
+                            renderRoute(targetRoute)
                         }
                     }
 

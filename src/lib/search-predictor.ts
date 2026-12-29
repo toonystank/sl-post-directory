@@ -57,6 +57,8 @@ export interface PredictionChip {
     value: string;
     /** Highlighted as primary quick-accept chip (mirrors the inline ghost prediction on touch screens) */
     primary?: boolean;
+    /** True when this chip comes from phonetic/typo/alias matching (e.g. "velamboda" -> "Welamboda") */
+    isCorrection?: boolean;
 }
 
 export interface SearchPrediction {
@@ -64,6 +66,8 @@ export interface SearchPrediction {
     ghostSuffix: string;
     /** Value written to draftText if user accepts ghost via Tab / ArrowRight / tap; null if informational/bulk-slot */
     ghostAcceptDraft: string | null;
+    /** Inline "→ Correction" hint shown when top match differs in spelling from draftText (e.g. "velimada" -> "Welimada") */
+    correctionLabel?: string | null;
     /** True when ghostSuffix is a bulk-tracking example next to a completed code or chip */
     isBulkHint: boolean;
     /** Example next tracking code (e.g. "NA055922175LK") when in bulk-ready state */
@@ -419,7 +423,7 @@ export function predictSearchCompletion({
     // 3. COD Postage Query Prediction ("cod", "cod ", "cod 5000", "cod 1kg")
     // ------------------------------------------------------------------
     if (/^cod\b/i.test(lower) || lower === "cash on" || lower === "cash on delivery") {
-        const hasAmount = /\b\d{3,6}\b/.test(cleanedQuery);
+        const hasAmount = /\b(?:\d{1,3}(?:,\d{3})+|\d{3,})\b/.test(cleanedQuery);
         if (!hasAmount && weightGrams === null) {
             const suffix = endsWithSpace ? "5000 1kg" : " 5000 1kg";
             return {
@@ -429,7 +433,7 @@ export function predictSearchCompletion({
                 bulkExampleCode: null,
                 bulkHintLabel: null,
                 chips: [
-                    { id: "cod-5000", label: "5000", meta: "LKR", applyKind: "append_word", value: "5000", primary: true },
+                    { id: "cod-5000", label: "5000", meta: "LKR", applyKind: "append_word", value: "5000" },
                     { id: "cod-2500", label: "2500", meta: "LKR", applyKind: "append_word", value: "2500" },
                     { id: "cod-10000", label: "10000", meta: "LKR", applyKind: "append_word", value: "10000" },
                     { id: "cod-500g", label: "500g", applyKind: "append_word", value: "500g" },
@@ -450,7 +454,7 @@ export function predictSearchCompletion({
                 chips: [
                     { id: "cod-w-250g", label: "250g", applyKind: "append_word", value: "250g" },
                     { id: "cod-w-500g", label: "500g", applyKind: "append_word", value: "500g" },
-                    { id: "cod-w-1kg", label: "1kg", applyKind: "append_word", value: "1kg", primary: true },
+                    { id: "cod-w-1kg", label: "1kg", applyKind: "append_word", value: "1kg" },
                     { id: "cod-w-2kg", label: "2kg", applyKind: "append_word", value: "2kg" },
                     { id: "cod-w-5kg", label: "5kg", applyKind: "append_word", value: "5kg" },
                 ],
@@ -469,13 +473,24 @@ export function predictSearchCompletion({
                 chips: [
                     { id: "cod-a-1500", label: "1500", meta: "LKR", applyKind: "append_word", value: "1500" },
                     { id: "cod-a-2500", label: "2500", meta: "LKR", applyKind: "append_word", value: "2500" },
-                    { id: "cod-a-5000", label: "5000", meta: "LKR", applyKind: "append_word", value: "5000", primary: true },
+                    { id: "cod-a-5000", label: "5000", meta: "LKR", applyKind: "append_word", value: "5000" },
                     { id: "cod-a-10000", label: "10000", meta: "LKR", applyKind: "append_word", value: "10000" },
                 ],
                 trackingCount: 0,
                 isTrackingMode: false,
             };
         }
+        // Complete COD query (both weight and amount present) — don't fall through to domestic/country chips
+        return {
+            ghostSuffix: "",
+            ghostAcceptDraft: null,
+            isBulkHint: false,
+            bulkExampleCode: null,
+            bulkHintLabel: null,
+            chips: [],
+            trackingCount: 0,
+            isTrackingMode: false,
+        };
     }
 
     // ------------------------------------------------------------------
@@ -691,7 +706,7 @@ export function predictSearchCompletion({
     }
 
     // ------------------------------------------------------------------
-    // 7. Post Office Prefix & Country Prefix Inline Word Completion
+    // 7. Post Office Prefix, Phonetic Correction & Country Prefix Completion
     // ------------------------------------------------------------------
     const exactOfficePrefix = officeSuggestions.find(
         (s) =>
@@ -704,6 +719,7 @@ export function predictSearchCompletion({
         return {
             ghostSuffix,
             ghostAcceptDraft: exactOfficePrefix.queryValue,
+            correctionLabel: null,
             isBulkHint: false,
             bulkExampleCode: null,
             bulkHintLabel: null,
@@ -715,6 +731,7 @@ export function predictSearchCompletion({
                 applyKind: "replace_draft",
                 value: s.queryValue,
                 primary: idx === 0,
+                isCorrection: Boolean(s.isCorrection),
             })),
             trackingCount: 0,
             isTrackingMode: false,
@@ -728,6 +745,7 @@ export function predictSearchCompletion({
             return {
                 ghostSuffix,
                 ghostAcceptDraft: `${countryCompletion} `,
+                correctionLabel: null,
                 isBulkHint: false,
                 bulkExampleCode: null,
                 bulkHintLabel: null,
@@ -743,11 +761,19 @@ export function predictSearchCompletion({
         }
     }
 
-    // Fallback: surface top office suggestions as quick chips if any exist
+    // Fallback: surface top office suggestions as quick chips; when the top hit is a phonetic/typo/alias
+    // correction (e.g. "velimada" -> "Welimada"), expose an inline "→ Welimada" Tab-accept hint!
     if (officeSuggestions.length > 0) {
+        const topOffice = officeSuggestions[0];
+        const showInlineCorrection =
+            Boolean(topOffice.isCorrection) &&
+            topOffice.queryValue.toLowerCase() !== lower &&
+            !/^\d+$/.test(trimmed);
+
         return {
             ghostSuffix: "",
-            ghostAcceptDraft: null,
+            ghostAcceptDraft: showInlineCorrection ? topOffice.queryValue : null,
+            correctionLabel: showInlineCorrection ? topOffice.queryValue : null,
             isBulkHint: false,
             bulkExampleCode: null,
             bulkHintLabel: null,
@@ -758,6 +784,8 @@ export function predictSearchCompletion({
                 officeSlug: s.slug,
                 applyKind: "replace_draft",
                 value: s.queryValue,
+                primary: showInlineCorrection && idx === 0,
+                isCorrection: Boolean(s.isCorrection),
             })),
             trackingCount: 0,
             isTrackingMode: false,

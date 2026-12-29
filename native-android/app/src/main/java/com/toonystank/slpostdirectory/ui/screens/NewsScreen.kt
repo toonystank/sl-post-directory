@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -71,11 +72,15 @@ fun NewsScreen(
         else articles.filter { it.category.equals(activeCategory, ignoreCase = true) }
     }
 
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val isWide = screenWidth >= 680.dp
+    val horizontalPad = ((screenWidth - 920.dp) / 2).coerceAtLeast(16.dp)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 1. Live Postal Operations & Holiday Ticker Strip
@@ -156,96 +161,129 @@ fun NewsScreen(
             }
         }
 
-        // 3. Neo-Brutalist Guide / News Cards
-        items(filtered, key = { it.slug }) { article ->
-            BrutalistCard(
-                cornerRadius = 10.dp,
-                shadowOffset = 3.dp,
-                modifier = Modifier.clickable { onOpenArticle(article) },
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            val (bg, fg) = when (article.category) {
-                                "ALERT" -> colors.primary to colors.primaryForeground
-                                "TARIFF" -> colors.secondary to colors.secondaryForeground
-                                else -> colors.muted to colors.foreground
-                            }
-                            Text(
-                                text = article.category,
-                                color = fg,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(bg)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                            if (article.featured) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Icon(Icons.Outlined.Star, null, tint = colors.primary, modifier = Modifier.size(12.dp))
-                                    Text("PINNED", color = colors.primary, fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                text = "${article.readingTime} min",
-                                color = colors.mutedForeground,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                            )
-                        }
-
-                        Text(
-                            text = article.date,
-                            color = colors.mutedForeground,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp,
-                        )
-                        Text(
-                            text = article.title,
-                            color = colors.foreground,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 21.sp,
-                        )
-                        Text(
-                            text = article.excerpt,
-                            color = colors.mutedForeground,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
+        // 3. Neo-Brutalist Guide / News Cards (2-column grid on tablets/landscape)
+        if (isWide) {
+            val rows = filtered.chunked(2)
+            items(rows, key = { pair -> pair.joinToString("_") { it.slug } }) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    pair.forEach { article ->
+                        NewsArticleCard(
+                            article = article,
+                            onClick = { onOpenArticle(article) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
+            items(filtered, key = { it.slug }) { article ->
+                NewsArticleCard(
+                    article = article,
+                    onClick = { onOpenArticle(article) },
+                )
+            }
+        }
+    }
+}
 
-                    if (article.tags.isNotEmpty()) {
-                        HorizontalDivider(color = colors.border)
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            article.tags.take(4).forEach { tag ->
-                                Text(
-                                    text = tag.uppercase(),
-                                    color = colors.foreground,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.5.sp,
-                                    modifier = Modifier
-                                        .background(colors.background)
-                                        .border(1.dp, colors.border)
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                )
-                            }
+@Composable
+private fun NewsArticleCard(
+    article: GuideArticle,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLankaPostColors.current
+    BrutalistCard(
+        cornerRadius = 10.dp,
+        shadowOffset = 3.dp,
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val (bg, fg) = when (article.category) {
+                        "ALERT" -> colors.primary to colors.primaryForeground
+                        "TARIFF" -> colors.secondary to colors.secondaryForeground
+                        else -> colors.muted to colors.foreground
+                    }
+                    Text(
+                        text = article.category,
+                        color = fg,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(bg)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                    if (article.featured) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(Icons.Outlined.Star, null, tint = colors.primary, modifier = Modifier.size(12.dp))
+                            Text("PINNED", color = colors.primary, fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
                         }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${article.readingTime} min",
+                        color = colors.mutedForeground,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                    )
+                }
+
+                Text(
+                    text = article.date,
+                    color = colors.mutedForeground,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                )
+                Text(
+                    text = article.title,
+                    color = colors.foreground,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 21.sp,
+                )
+                Text(
+                    text = article.excerpt,
+                    color = colors.mutedForeground,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (article.tags.isNotEmpty()) {
+                HorizontalDivider(color = colors.border)
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    article.tags.take(4).forEach { tag ->
+                        Text(
+                            text = tag.uppercase(),
+                            color = colors.foreground,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier
+                                .background(colors.background)
+                                .border(1.dp, colors.border)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
@@ -268,11 +306,14 @@ fun GuideDetailScreen(
             .filter { it.isNotBlank() }
     }
 
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val horizontalPad = ((screenWidth - 760.dp) / 2).coerceAtLeast(16.dp)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

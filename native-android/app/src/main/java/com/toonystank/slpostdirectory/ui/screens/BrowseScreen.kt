@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -63,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.HolidaysEngine
 import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.components.StatusDotBadge
@@ -81,8 +84,6 @@ import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 import kotlinx.coroutines.delay
 
 private val ALPHABET = ('A'..'Z').map { it.toString() }
-private val DELIVERY_YES_REGEX = Regex("^(yes|delivery).*", RegexOption.IGNORE_CASE)
-private val DELIVERY_NO_REGEX = Regex("^(no|non).*", RegexOption.IGNORE_CASE)
 private val NON_PHONE_REGEX = Regex("[^0-9+]")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -123,20 +124,28 @@ fun BrowseScreen(
 
     var results by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
     var totalCount by remember { mutableIntStateOf(0) }
+    var searchSuggestions by remember { mutableStateOf<List<OfficeSuggestionHint>>(emptyList()) }
+    var hasSearched by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
 
     // Run 4,036-office search asynchronously on Dispatchers.Default (0 main-thread stalls while typing!)
+    // Skip debounce on initial mount so navigating from Home never flashes an empty state.
     LaunchedEffect(
         officesLoaded, query, searchMode, activeLetter, activeDivision, activeType, deliveryFilter, only24Hour, pageLimit,
     ) {
         if (!officesLoaded) {
             results = emptyList()
             totalCount = 0
+            searchSuggestions = emptyList()
+            hasSearched = false
+            isSearching = false
             return@LaunchedEffect
         }
-        if (query.isNotEmpty()) {
+        isSearching = true
+        if (hasSearched && query.isNotEmpty()) {
             delay(70)
         }
-        val (found, total) = officeRepo.searchAsync(
+        val searchRes = officeRepo.searchWithSuggestionsAsync(
             query = query,
             mode = searchMode,
             letter = activeLetter,
@@ -146,13 +155,27 @@ fun BrowseScreen(
             only24Hour = only24Hour,
             limit = pageLimit,
         )
-        results = found
-        totalCount = total
+        results = searchRes.offices
+        totalCount = searchRes.total
+        searchSuggestions = searchRes.suggestions
+        hasSearched = true
+        isSearching = false
     }
 
     val activeFilterCount = listOfNotNull(
         activeLetter, activeDivision, activeType, deliveryFilter, if (only24Hour) "24h" else null,
     ).size
+
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val isWide = screenWidth >= 680.dp
+    val horizontalPad = ((screenWidth - 960.dp) / 2).coerceAtLeast(16.dp)
+    val listState = rememberLazyListState()
+    val onCallPhone = remember(context) {
+        { phone: String ->
+            val clean = phone.replace(NON_PHONE_REGEX, "")
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -164,7 +187,7 @@ fun BrowseScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.background)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = horizontalPad, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -277,7 +300,7 @@ fun BrowseScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "%,d offices".format(totalCount),
+                        text = if (!hasSearched) "Searching..." else "%,d offices".format(totalCount),
                         color = colors.mutedForeground,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
@@ -321,7 +344,7 @@ fun BrowseScreen(
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
-                items(ALPHABET) { ch ->
+                items(ALPHABET, key = { it }) { ch ->
                     val active = activeLetter == ch
                     Text(
                         text = ch,
@@ -345,7 +368,75 @@ fun BrowseScreen(
 
         HorizontalDivider(thickness = 1.dp, color = colors.border)
 
-        if (results.isEmpty() && officesLoaded) {
+        if (query.isNotBlank() && hasSearched && searchSuggestions.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.secondary.copy(alpha = 0.16f))
+                    .padding(horizontal = horizontalPad, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                val hintLabel = if (searchSuggestions.first().kind == "did_you_mean") {
+                    when (strings.code) {
+                        "si" -> "ඔබ අදහස් කළේ:"
+                        "ta" -> "நீங்கள் தேடியது:"
+                        else -> "Did you mean:"
+                    }
+                } else {
+                    when (strings.code) {
+                        "si" -> "මෙයද ගැළපේ:"
+                        "ta" -> "இதும் பொருந்தும்:"
+                        else -> "Also matching:"
+                    }
+                }
+                Text(
+                    text = hintLabel,
+                    color = colors.mutedForeground,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                searchSuggestions.forEach { hint ->
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.card)
+                            .border(1.5.dp, colors.frame, CircleShape)
+                            .clickable {
+                                query = hint.term
+                                pageLimit = 60
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = hint.term,
+                            color = colors.foreground,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        if (hint.postalCode.isNotBlank()) {
+                            Text(
+                                text = hint.postalCode,
+                                color = colors.mutedForeground,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+        }
+
+        if (!officesLoaded || !hasSearched) {
+            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("Searching directory...", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+        } else if (results.isEmpty() && !isSearching) {
             Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Nothing in the mailbag", color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -358,20 +449,41 @@ fun BrowseScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 10.dp),
             ) {
-                items(results, key = { it.id }, contentType = { "office_card" }) { office ->
-                    PostOfficeCardItem(
-                        office = office,
-                        officeRepo = officeRepo,
-                        onOpenOffice = onOpenOffice,
-                        onCallPhone = { phone ->
-                            val clean = phone.replace(NON_PHONE_REGEX, "")
-                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")))
-                        },
-                    )
+                if (isWide) {
+                    val rows = results.chunked(2)
+                    items(rows, key = { pair -> pair.joinToString("_") { it.id } }, contentType = { "office_card_row" }) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            pair.forEach { office ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    PostOfficeCardItem(
+                                        office = office,
+                                        officeRepo = officeRepo,
+                                        onOpenOffice = onOpenOffice,
+                                        onCallPhone = onCallPhone,
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    items(results, key = { it.id }, contentType = { "office_card" }) { office ->
+                        PostOfficeCardItem(
+                            office = office,
+                            officeRepo = officeRepo,
+                            onOpenOffice = onOpenOffice,
+                            onCallPhone = onCallPhone,
+                        )
+                    }
                 }
 
                 if (results.size < totalCount) {
@@ -522,8 +634,8 @@ fun PostOfficeCardItem(
     var copied by remember { mutableStateOf(false) }
     var subsExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(copied) {
-        if (copied) {
+    if (copied) {
+        LaunchedEffect(Unit) {
             delay(1600)
             copied = false
         }
@@ -538,12 +650,18 @@ fun PostOfficeCardItem(
         "holiday" -> strings.statusHoliday
         else -> strings.statusClosed
     }
-    val isDeliveryYes = remember(office.delivery) { DELIVERY_YES_REGEX.matches(office.delivery) }
-    val isDeliveryNo = remember(office.delivery) { DELIVERY_NO_REGEX.matches(office.delivery) }
-    val metaLine = listOf(
-        if (office.grade.isNotBlank()) "${office.type} · ${office.grade}" else office.type,
-        office.division,
-    ).filter { it.isNotBlank() }.joinToString(" · ")
+    val (isDeliveryYes, isDeliveryNo) = remember(office.delivery) {
+        val del = office.delivery.trim()
+        val yes = del.startsWith("yes", ignoreCase = true) || del.startsWith("delivery", ignoreCase = true)
+        val no = del.startsWith("no", ignoreCase = true) || del.startsWith("non", ignoreCase = true)
+        yes to no
+    }
+    val metaLine = remember(office.id) {
+        listOf(
+            if (office.grade.isNotBlank()) "${office.type} · ${office.grade}" else office.type,
+            office.division,
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+    }
 
     Column(
         modifier = Modifier
@@ -587,14 +705,21 @@ fun PostOfficeCardItem(
                         }
                     }
 
+                    if (metaLine.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = metaLine,
+                            color = colors.mutedForeground,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (metaLine.isNotBlank()) {
-                            Text(text = metaLine, color = colors.mutedForeground, fontSize = 12.sp)
-                        }
                         StatusDotBadge(status = statusRes.status, label = statusLabel)
                         if (isDeliveryYes) {
                             Row(
@@ -607,7 +732,7 @@ fun PostOfficeCardItem(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Icon(Icons.Outlined.CheckCircle, null, tint = colors.mutedForeground, modifier = Modifier.size(11.dp))
-                                Text(strings.deliveryShort, color = colors.foreground, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(strings.deliveryShort, color = colors.foreground, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         } else if (isDeliveryNo) {
                             Row(
@@ -620,7 +745,7 @@ fun PostOfficeCardItem(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Icon(Icons.Outlined.HighlightOff, null, tint = colors.mutedForeground, modifier = Modifier.size(11.dp))
-                                Text(strings.nonDeliveryShort, color = colors.foreground, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(strings.nonDeliveryShort, color = colors.foreground, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -661,22 +786,21 @@ fun PostOfficeCardItem(
                 }
             }
 
-            // Controlling Office & RMSC Strip
+            // Controlling Office & RMSC Strip (stacked cleanly when both exist so long TPO hubs never crush Controlling Office)
             if (office.controllingName.isNotBlank() || office.rmsc.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(colors.muted.copy(alpha = 0.55f))
                         .padding(horizontal = 9.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     if (office.controllingName.isNotBlank()) {
                         Row(
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .clickable {
                                     officeRepo.getBySlug(office.controllingSlug)?.let(onOpenOffice)
                                 },
@@ -685,36 +809,54 @@ fun PostOfficeCardItem(
                         ) {
                             Icon(Icons.Outlined.AccountBalance, null, tint = colors.primary, modifier = Modifier.size(13.dp))
                             Text(
-                                text = "${strings.controlledBy}: ",
+                                text = "${strings.controlledBy}:",
                                 color = colors.mutedForeground,
                                 fontSize = 11.sp,
                             )
                             Text(
                                 text = office.controllingName,
                                 color = colors.foreground,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 textDecoration = TextDecoration.Underline,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            if (office.controllingShortCode.isNotBlank()) {
+                                Text(
+                                    text = office.controllingShortCode,
+                                    color = colors.foreground,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(colors.card)
+                                        .border(1.dp, colors.border, RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                            if (office.controllingCode.isNotBlank()) {
+                                Text(
+                                    text = office.controllingCode,
+                                    color = colors.mutedForeground,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
-                    } else {
+                    }
+                    if (office.rmsc.isNotBlank()) {
                         Text(
                             text = "RMSC: ${office.rmsc}",
-                            color = colors.foreground,
+                            color = if (office.controllingName.isNotBlank()) colors.mutedForeground else colors.foreground,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = if (office.controllingName.isNotBlank()) 10.sp else 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    if (office.controllingName.isNotBlank() && office.rmsc.isNotBlank()) {
-                        Text(
-                            text = office.rmsc,
-                            color = colors.mutedForeground,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -722,6 +864,7 @@ fun PostOfficeCardItem(
 
             // Expandable Sub-Offices Drawer
             if (office.controlledOffices.isNotEmpty()) {
+                val subUnit = if (office.controlledOffices.size == 1) strings.controlsSubSingular else strings.controlsSubs
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -737,7 +880,7 @@ fun PostOfficeCardItem(
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = "${office.controlledOffices.size} ${strings.controlsSubs}",
+                        text = "${office.controlledOffices.size} $subUnit",
                         color = colors.mutedForeground,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,

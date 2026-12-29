@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -207,11 +208,14 @@ fun CalculatorScreen(
         else -> listOf(250, 500, 1000, 2000, 5000)
     }
 
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val horizontalPad = ((screenWidth - 760.dp) / 2).coerceAtLeast(16.dp)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // 1. Segmented 3-Mode Control (International · COD · Local)

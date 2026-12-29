@@ -2,6 +2,16 @@ import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { queryLocalOffices } from "@/lib/local-sqlite";
 import { clampPagination, escapeSqlLike } from "@/lib/security";
 import { formatSriLankaPhone, normalizePostalCode } from "@/lib/site";
+import {
+    buildSearchableOfficeMeta,
+    compareRankedOfficeResults,
+    computeSearchSuggestions,
+    generateSqlSearchVariants,
+    prepareOfficeQuery,
+    scoreOfficeMatch,
+    type RankedOfficeResult,
+    type SearchSuggestionHint,
+} from "@/lib/office-search";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -138,6 +148,7 @@ export async function GET(request: NextRequest) {
     try {
         let offices: OfficePayload[] = [];
         let total = 0;
+        let suggestions: SearchSuggestionHint[] | undefined;
 
         const buildPrismaFilterConditions = (): Prisma.PostOfficeWhereInput[] => {
             const conditions: Prisma.PostOfficeWhereInput[] = [];
@@ -203,17 +214,54 @@ export async function GET(request: NextRequest) {
         };
 
         if (query && mode === "name") {
-            const cleanQuery = query
-                .replace(/\b(post\s*office|main|branch|sub)\b/gi, "")
-                .trim();
-            const primaryTerm = cleanQuery || query.trim();
+            const pq = prepareOfficeQuery(query);
+            const primaryTerm = pq.cleanedTerm || query.trim();
+            const sqlVariants = generateSqlSearchVariants(query);
+            const activeVariants = sqlVariants.length > 0 ? sqlVariants : [primaryTerm];
             const strippedDigits = /^\d+$/.test(primaryTerm)
                 ? primaryTerm.replace(/^0+/, "") || primaryTerm
                 : primaryTerm;
 
             const escapedTerm = escapeSqlLike(primaryTerm);
+            const variantMatchSql: Prisma.Sql[] = [
+                Prisma.sql`p."postalCode" ILIKE ${"%" + escapedTerm + "%"} ESCAPE '\\'`,
+                Prisma.sql`(p."postalCode" ~ '^[0-9]+$' AND LPAD(p."postalCode", 5, '0') ILIKE ${"%" + escapedTerm + "%"} ESCAPE '\\')`,
+                Prisma.sql`p."postalCode" = ${strippedDigits}`,
+                Prisma.sql`EXISTS (SELECT 1 FROM "PostOfficeField" sc WHERE sc."postOfficeId" = p.id AND sc.name = 'Short Code' AND sc.value ILIKE ${escapedTerm + "%"} ESCAPE '\\')`,
+            ];
+
+            for (const variant of activeVariants) {
+                const escapedVariant = escapeSqlLike(variant);
+                if (/^\d{5}$/.test(variant)) {
+                    const strippedVar = variant.replace(/^0+/, "") || variant;
+                    variantMatchSql.push(
+                        Prisma.sql`(p."postalCode" ~ '^[0-9]+$' AND LPAD(p."postalCode", 5, '0') = ${variant})`,
+                        Prisma.sql`p."postalCode" = ${strippedVar}`
+                    );
+                } else {
+                    variantMatchSql.push(
+                        Prisma.sql`similarity(p.name, ${variant}) > 0.18`,
+                        Prisma.sql`p.name ILIKE ${escapedVariant + "%"} ESCAPE '\\'`,
+                        Prisma.sql`p.name ILIKE ${"%" + escapedVariant + "%"} ESCAPE '\\'`
+                    );
+                }
+            }
+
+            const variantBestSimExpr = Prisma.join(
+                activeVariants.map((v) => Prisma.sql`similarity(p.name, ${v})`),
+                ", "
+            );
+            const variantExactExpr = Prisma.join(
+                activeVariants.map((v) => Prisma.sql`LOWER(p.name) = LOWER(${v})`),
+                " OR "
+            );
+            const variantPrefixExpr = Prisma.join(
+                activeVariants.map((v) => Prisma.sql`LOWER(p.name) LIKE LOWER(${escapeSqlLike(v)}) || '%' ESCAPE '\\'`),
+                " OR "
+            );
+
             const whereClauses: Prisma.Sql[] = [
-                Prisma.sql`(similarity(p.name, ${primaryTerm}) > 0.15 OR p.name ILIKE ${escapedTerm + "%"} ESCAPE '\\' OR p.name ILIKE ${"%" + escapedTerm + "%"} ESCAPE '\\' OR p."postalCode" ILIKE ${"%" + escapedTerm + "%"} ESCAPE '\\' OR (p."postalCode" ~ '^[0-9]+$' AND LPAD(p."postalCode", 5, '0') ILIKE ${"%" + escapedTerm + "%"} ESCAPE '\\') OR p."postalCode" = ${strippedDigits} OR EXISTS (SELECT 1 FROM "PostOfficeField" sc WHERE sc."postOfficeId" = p.id AND sc.name = 'Short Code' AND sc.value ILIKE ${escapedTerm + "%"} ESCAPE '\\'))`,
+                Prisma.sql`(${Prisma.join(variantMatchSql, " OR ")})`,
             ];
 
             if (letter) {
@@ -266,12 +314,14 @@ export async function GET(request: NextRequest) {
             try {
                 const [rankedResults, countResult] = await Promise.all([
                     prisma.$queryRaw<{ id: string; sim: number; rank: number }[]>`
-                        SELECT p.id, similarity(p.name, ${primaryTerm}) as sim,
+                        SELECT p.id, GREATEST(${variantBestSimExpr}) as sim,
                             CASE
                                 WHEN LOWER(p.name) = LOWER(${primaryTerm}) OR (p."postalCode" ~ '^[0-9]+$' AND LPAD(p."postalCode", 5, '0') = LPAD(${primaryTerm}, 5, '0')) OR p."postalCode" = ${strippedDigits} OR EXISTS (SELECT 1 FROM "PostOfficeField" sc WHERE sc."postOfficeId" = p.id AND sc.name = 'Short Code' AND LOWER(sc.value) = LOWER(${primaryTerm})) THEN 0
-                                WHEN LOWER(p.name) LIKE LOWER(${escapedTerm}) || '%' ESCAPE '\' OR (p."postalCode" ~ '^[0-9]+$' AND LPAD(p."postalCode", 5, '0') LIKE ${escapedTerm} || '%' ESCAPE '\') OR EXISTS (SELECT 1 FROM "PostOfficeField" sc WHERE sc."postOfficeId" = p.id AND sc.name = 'Short Code' AND sc.value ILIKE ${escapedTerm} || '%' ESCAPE '\') THEN 1
-                                WHEN LOWER(p.name) LIKE '%' || LOWER(${escapedTerm}) || '%' ESCAPE '\' THEN 2
-                                ELSE 3
+                                WHEN (${variantExactExpr}) THEN 1
+                                WHEN LOWER(p.name) LIKE LOWER(${escapedTerm}) || '%' ESCAPE '\\' OR (p."postalCode" ~ '^[0-9]+$' AND LPAD(p."postalCode", 5, '0') LIKE ${escapedTerm} || '%' ESCAPE '\\') OR EXISTS (SELECT 1 FROM "PostOfficeField" sc WHERE sc."postOfficeId" = p.id AND sc.name = 'Short Code' AND sc.value ILIKE ${escapedTerm} || '%' ESCAPE '\\') THEN 2
+                                WHEN (${variantPrefixExpr}) THEN 3
+                                WHEN LOWER(p.name) LIKE '%' || LOWER(${escapedTerm}) || '%' ESCAPE '\\' THEN 4
+                                ELSE 5
                             END as rank
                         FROM "PostOffice" p
                         WHERE ${whereSql}
@@ -294,10 +344,43 @@ export async function GET(request: NextRequest) {
                     });
 
                     const officeMap = new Map(fetchedOffices.map((o) => [o.id, o]));
-                    offices = orderedIds
+                    const hydrated = orderedIds
                         .map((id) => officeMap.get(id))
                         .filter((o): o is NonNullable<typeof o> => Boolean(o))
                         .map(normalizeOfficePayload);
+
+                    // Re-rank the returned page with Sri Lankan phonetic scoring & compute did-you-mean hints on page 1
+                    const scoredPage: RankedOfficeResult<OfficePayload>[] = hydrated.map((o) => {
+                        const getField = (n: string) =>
+                            o.fields?.find((f) => f.name === n)?.value || "";
+                        const meta = buildSearchableOfficeMeta({
+                            id: String(o.id),
+                            slug: String(o.slug),
+                            name: String(o.name),
+                            postalCode: o.postalCode,
+                            shortCode: getField("Short Code"),
+                            division: getField("Division"),
+                            type: getField("Type"),
+                            grade: getField("Grade"),
+                        });
+                        const m = scoreOfficeMatch(meta, pq, "name");
+                        return {
+                            item: o,
+                            meta,
+                            score: m?.score ?? 200,
+                            matchKind: m?.matchKind ?? "fuzzy",
+                            isCorrection: m?.isCorrection ?? true,
+                        };
+                    });
+                    scoredPage.sort(compareRankedOfficeResults);
+                    offices = scoredPage.map((entry) => entry.item);
+
+                    if (cursor === 0) {
+                        const hints = computeSearchSuggestions(pq, scoredPage, 2);
+                        if (hints.length > 0) {
+                            suggestions = hints;
+                        }
+                    }
                 }
             } catch (e) {
                 console.error("Ranked search error, falling back:", e);
@@ -305,7 +388,9 @@ export async function GET(request: NextRequest) {
                 const conditions: Prisma.PostOfficeWhereInput[] = [
                     {
                         OR: [
-                            { name: { contains: query, mode: "insensitive" as const } },
+                            ...activeVariants.map((v) => ({
+                                name: { contains: v, mode: "insensitive" as const },
+                            })),
                             { postalCode: { contains: primaryTerm, mode: "insensitive" as const } },
                             {
                                 fields: {
@@ -335,12 +420,16 @@ export async function GET(request: NextRequest) {
                 total = fallbackCount;
             }
         } else if (query && mode === "division") {
+            const divVariants = generateSqlSearchVariants(query);
+            const activeDivVariants = divVariants.length > 0 ? divVariants : [query];
             const conditions: Prisma.PostOfficeWhereInput[] = [
                 {
                     fields: {
                         some: {
                             name: "Division",
-                            value: { contains: query, mode: "insensitive" as const },
+                            OR: activeDivVariants.map((v) => ({
+                                value: { contains: v, mode: "insensitive" as const },
+                            })),
                         },
                     },
                 },
@@ -381,7 +470,7 @@ export async function GET(request: NextRequest) {
         const nextCursor = cursor + limit < total ? cursor + limit : null;
 
         return NextResponse.json(
-            { offices, total, nextCursor },
+            { offices, total, nextCursor, ...(suggestions ? { suggestions } : {}) },
             {
                 status: 200,
                 headers: {

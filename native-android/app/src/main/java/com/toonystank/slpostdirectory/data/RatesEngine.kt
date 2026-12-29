@@ -12,7 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 private val SMART_WEIGHT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(kg|g|grams?)\b""")
-private val SMART_COD_AMT_REGEX = Regex("""\b(\d{3,6})\b""")
+private val SMART_COD_AMT_REGEX = Regex("""\b(\d{1,3}(?:,\d{3})+|\d{3,})\b""")
 private val SMART_SPACE_REGEX = Regex("""\s+""")
 private val COUNTRY_ALIASES = mapOf(
     "uk" to "GB", "england" to "GB", "london" to "GB", "britain" to "GB",
@@ -408,7 +408,7 @@ class RatesEngine(private val context: Context) {
 
         if (q.contains("cod") || q.contains("cash on delivery")) {
             val amtMatch = SMART_COD_AMT_REGEX.find(q.replace(weightMatch?.value ?: "", ""))
-            val amount = amtMatch?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(100, 100_000) ?: 2500
+            val amount = amtMatch?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 2500
             val cod = calculateCod(bundle, weightGrams, amount)
             if (cod.error == null) {
                 return SmartRatePreview(

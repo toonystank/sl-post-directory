@@ -6,7 +6,7 @@ import {
     ensureLocalOfficeIndex,
     getLoadedOfficeIndexSync,
 } from "@/lib/office-index-client";
-import { PostOffice, SearchMode, SearchResponse } from "./types";
+import { PostOffice, SearchMode, SearchResponse, type SearchSuggestionHint } from "./types";
 
 const PAGE_LIMIT = 24;
 
@@ -80,6 +80,9 @@ export function useDirectoryState(initialData?: InitialDirectoryData) {
     const [offices, setOffices] = useState<PostOffice[]>(() => syncInitialResult?.offices ?? []);
     const [total, setTotal] = useState<number>(() => syncInitialResult?.total ?? 0);
     const [nextCursor, setNextCursor] = useState<number | null>(() => syncInitialResult?.nextCursor ?? null);
+    const [suggestions, setSuggestions] = useState<SearchSuggestionHint[]>(
+        () => (syncInitialResult && "suggestions" in syncInitialResult ? syncInitialResult.suggestions ?? [] : [])
+    );
     const [loading, setLoading] = useState(false);
     const [initialLoading, setInitialLoading] = useState<boolean>(() => syncInitialResult === null);
     const [isOfflineFallback, setIsOfflineFallback] = useState(false);
@@ -145,6 +148,9 @@ export function useDirectoryState(initialData?: InitialDirectoryData) {
         });
         setTotal(data?.total || 0);
         setNextCursor(data?.nextCursor ?? null);
+        if (!append) {
+            setSuggestions(data?.suggestions ?? []);
+        }
         setLoading(false);
         setInitialLoading(false);
     }, []);
@@ -412,6 +418,7 @@ export function useDirectoryState(initialData?: InitialDirectoryData) {
         offices,
         total,
         nextCursor,
+        suggestions,
         loading,
         initialLoading,
         isOfflineFallback,

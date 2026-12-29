@@ -1,4 +1,11 @@
 import type { PostOffice, SearchMode } from "@/components/directory/types";
+import {
+    buildSearchableOfficeMeta,
+    compareRankedOfficeResults,
+    prepareOfficeQuery,
+    scoreOfficeMatch,
+    type RankedOfficeResult,
+} from "./office-search";
 
 export type SwCacheStrategy =
     | "ignore"
@@ -227,31 +234,55 @@ export function searchOfflineOfficesCache(
     const all = getCachedOfficesList(storage);
     if (all.length === 0) return [];
 
-    const q = (params.q || "").trim().toLowerCase();
+    const q = (params.q || "").trim();
     const mode = params.mode || "name";
     const letter = (params.letter || "").trim().toLowerCase();
     const service = (params.service || "").trim();
 
-    return all.filter((office) => {
+    const filtered = all.filter((office) => {
         if (letter && !office.name.toLowerCase().startsWith(letter)) {
             return false;
         }
         if (service && !(office.services || []).includes(service)) {
             return false;
         }
-        if (!q) return true;
-
-        const division =
-            office.fields?.find((f) => f.name.toLowerCase() === "division")?.value?.toLowerCase() || "";
-
-        if (mode === "division") {
-            return division.includes(q);
-        }
-
-        return (
-            office.name.toLowerCase().includes(q) ||
-            (office.postalCode || "").toLowerCase().includes(q) ||
-            division.includes(q)
-        );
+        return true;
     });
+
+    if (!q) return filtered;
+
+    const pq = prepareOfficeQuery(q);
+    const scored: RankedOfficeResult<PostOffice>[] = [];
+    for (const office of filtered) {
+        const division =
+            office.fields?.find((f) => f.name.toLowerCase() === "division")?.value || "";
+        const type =
+            office.fields?.find((f) => f.name.toLowerCase() === "type")?.value || "";
+        const grade =
+            office.fields?.find((f) => f.name.toLowerCase() === "grade")?.value || "";
+        const shortCode =
+            office.fields?.find((f) => f.name.toLowerCase() === "short code")?.value || "";
+        const meta = buildSearchableOfficeMeta({
+            id: office.id,
+            slug: office.slug,
+            name: office.name,
+            postalCode: office.postalCode || "",
+            division,
+            type,
+            grade,
+            shortCode,
+        });
+        const match = scoreOfficeMatch(meta, pq, mode);
+        if (match) {
+            scored.push({
+                item: office,
+                meta,
+                score: match.score,
+                matchKind: match.matchKind,
+                isCorrection: match.isCorrection,
+            });
+        }
+    }
+    scored.sort(compareRankedOfficeResults);
+    return scored.map((entry) => entry.item);
 }

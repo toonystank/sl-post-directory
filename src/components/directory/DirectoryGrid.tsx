@@ -50,7 +50,7 @@ export default function DirectoryGrid({
 }: DirectoryGridProps) {
     const t = useTranslations("Search");
 
-    if (initialLoading) {
+    if (initialLoading || (loading && offices.length === 0)) {
         return (
             <div className="space-y-2.5" aria-busy="true" aria-label={t("searching")}>
                 {Array.from({ length: 8 }).map((_, i) => (

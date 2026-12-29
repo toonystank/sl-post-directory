@@ -107,14 +107,16 @@ fun rememberHeroSceneController(isPaused: Boolean = false): HeroSceneController 
     }
 
     val effectivelyPaused = isPaused || !isLifecycleResumed
+    var handledTriggerCount by remember { mutableIntStateOf(0) }
 
-    // Auto-play welcome scene, pause completely when search is expanded or app backgrounded (0% idle CPU/GPU)
+    // Auto-play welcome scene, pause completely when search is expanded, scrolled, or app backgrounded (0% idle CPU/GPU)
     LaunchedEffect(controller.triggerCount, effectivelyPaused, perf.reduceMotion) {
         if (effectivelyPaused) {
             controller.activeScene = null
             return@LaunchedEffect
         }
-        if (controller.triggerCount > 0) {
+        if (controller.triggerCount > handledTriggerCount) {
+            handledTriggerCount = controller.triggerCount
             val scene = controller.nextScene()
             controller.activeScene = scene
             controller.progress.snapTo(0f)

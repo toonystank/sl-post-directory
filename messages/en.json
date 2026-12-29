@@ -31,7 +31,7 @@
     "loadMore": "Load more",
     "loading": "Loading…",
     "endOf": "End of list · {count} offices",
-    "subOffices": "{count} sub-offices",
+    "subOffices": "{count, plural, one {# sub-office} other {# sub-offices}}",
     "controlledBy": "Controlled by",
     "colName": "Name",
     "colPostcode": "Postcode",
@@ -48,7 +48,10 @@
     "smartMatched": "Matched \"{token}\"",
     "smartPreviewRoute": "Mail Route Preview",
     "smartOpenRoute": "Open Route: {from} → {to}",
-    "smartBezelHint": "Postcodes · Rates · Track · OCR"
+    "smartBezelHint": "Postcodes · Rates · Track · OCR",
+    "didYouMean": "Did you mean",
+    "alsoMatching": "Also matching",
+    "similarMatchBadge": "Similar"
   },
   "Filters": {
     "alphabetical": "First letter",
@@ -185,7 +188,7 @@
     "network": "Postal network",
     "networkLede": "Where this office sits in the delivery chain.",
     "controlledBy": "Controlled by",
-    "controls": "Controls {count} sub-offices",
+    "controls": "Controls {count, plural, one {# sub-office} other {# sub-offices}}",
     "photos": "Photos",
     "photosLede": "Pictures shared by people who visited this office.",
     "addPhoto": "Add a photo",

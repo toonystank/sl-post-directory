@@ -61,6 +61,7 @@ export interface CodRateIntent {
     weightGrams: number;
     hasExplicitWeight: boolean;
     codAmountLkr: number;
+    hasExplicitAmount: boolean;
     result: CodPostageResult;
     calculatorHref: {
         pathname: "/calculator";
@@ -317,6 +318,34 @@ const STOP_WORDS = new Set([
     "rs",
     "lkr",
     "usd",
+    "island",
+    "islands",
+    "bay",
+    "town",
+    "road",
+    "fort",
+    "garden",
+    "gardens",
+    "estate",
+    "junction",
+    "street",
+    "colony",
+    "north",
+    "south",
+    "east",
+    "west",
+    "new",
+    "old",
+    "city",
+    "bazaar",
+    "market",
+    "hospital",
+    "courts",
+    "station",
+    "camp",
+    "branch",
+    "main",
+    "sub",
 ]);
 
 function normalizePhonetic(word: string): string {
@@ -440,15 +469,27 @@ export function matchSmartCountry(
         }
     }
 
-    // 3. Check exact or prefix country name match in query
+    // 3. Check exact or word-bounded country name match in query (avoids "Chinabay" matching "China")
     for (const c of config.emsCountries) {
         const cLower = c.name.toLowerCase();
-        if (lowerFull === cLower || lowerFull.includes(cLower)) {
+        if (lowerFull === cLower) {
             return {
                 countryCode: c.code,
                 matchedToken: c.name,
                 isFuzzyMatch: false,
             };
+        }
+        const idx = lowerFull.indexOf(cLower);
+        if (idx !== -1) {
+            const before = idx > 0 ? lowerFull[idx - 1] : " ";
+            const after = idx + cLower.length < lowerFull.length ? lowerFull[idx + cLower.length] : " ";
+            if (!/[a-z]/.test(before) && !/[a-z]/.test(after)) {
+                return {
+                    countryCode: c.code,
+                    matchedToken: c.name,
+                    isFuzzyMatch: false,
+                };
+            }
         }
     }
 
@@ -576,29 +617,34 @@ export function parseSmartSearchIntent(
 
     if (isCodQuery) {
         const weightGrams = overrideWeightGrams ?? parsedWeight ?? 250;
-        // Extract COD collection amount from remaining numbers in cleanedQuery
-        const amountMatches = cleanedQuery.match(/\b(\d{3,6})\b/g);
+        // Extract COD collection amount (supports 3+ digits and comma formatting like 100,000 or 1000000)
+        // Do NOT silently clamp > 100,000 so calculateCodPostage surfaces the official max-limit error.
+        const amountMatches = cleanedQuery.match(/\b(\d{1,3}(?:,\d{3})+|\d{3,})\b/g);
         let codAmountLkr = 2500;
+        let hasExplicitAmount = false;
         if (amountMatches && amountMatches.length > 0) {
-            const candidate = parseInt(amountMatches[0], 10);
+            const candidate = parseInt(amountMatches[0].replace(/,/g, ""), 10);
             if (Number.isFinite(candidate) && candidate > 0) {
-                codAmountLkr = Math.min(Math.max(candidate, 100), 100000);
+                codAmountLkr = candidate;
+                hasExplicitAmount = true;
             }
         }
 
         const result = calculateCodPostage(config, weightGrams, codAmountLkr);
+        const safeCalcCodAmount = Math.min(Math.max(codAmountLkr, 100), 100000);
         return {
             kind: "cod",
             weightGrams,
             hasExplicitWeight,
             codAmountLkr,
+            hasExplicitAmount,
             result,
             calculatorHref: {
                 pathname: "/calculator",
                 query: {
                     mode: "cod",
                     weight: String(weightGrams),
-                    codAmount: String(codAmountLkr),
+                    codAmount: String(safeCalcCodAmount),
                 },
             },
             seoRatesHref: "/rates/cod",

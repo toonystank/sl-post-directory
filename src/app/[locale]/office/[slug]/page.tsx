@@ -811,18 +811,18 @@ export default async function OfficeDetails({
                                     {parsedHours.weekday && (
                                         <p>
                                             <span className="text-muted-foreground">{t("weekdays")}:</span>{" "}
-                                            <span className="font-mono">{parsedHours.weekday.label}</span>
+                                            <span className="font-mono whitespace-nowrap">{parsedHours.weekday.label}</span>
                                         </p>
                                     )}
                                     {parsedHours.saturday && (
                                         <p>
                                             <span className="text-muted-foreground">{t("saturday")}:</span>{" "}
-                                            <span className="font-mono">{parsedHours.saturday.label}</span>
+                                            <span className="font-mono whitespace-nowrap">{parsedHours.saturday.label}</span>
                                         </p>
                                     )}
                                     <p>
                                         <span className="text-muted-foreground">{t("sunday")}:</span>{" "}
-                                        <span className="font-mono">
+                                        <span className="font-mono whitespace-nowrap">
                                             {parsedHours.sunday ? parsedHours.sunday.label : t("closedLabel")}
                                         </span>
                                     </p>

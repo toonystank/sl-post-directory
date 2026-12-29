@@ -223,4 +223,23 @@ test("searchRoutingOffices ranks exact/prefix Main POs like 'kandy' above 25 alp
 
     const typoResults = searchRoutingOffices(list, "jafna", 10);
     assert.equal(typoResults[0]?.slug, "jaffna-40000");
+
+    // Phonetic v/w route resolution ("velamboda" -> Welamboda)
+    const welNode: RoutingOfficeNode = {
+        id: "wel-1",
+        slug: "welamboda-20640",
+        name: "Welamboda",
+        postalCode: "20640",
+        shortCode: "VB",
+        type: "Post Office",
+        division: "Kandy (South)",
+        delivery: "Yes",
+        rmsc: "Kandy RMSC",
+    };
+    const phoneticRoute = resolveOfficeForRoute("velamboda", [...list, welNode]);
+    assert.equal(phoneticRoute?.office.slug, "welamboda-20640");
+    assert.equal(phoneticRoute?.isFuzzyMatch, true);
+
+    const phoneticSearch = searchRoutingOffices([...list, welNode], "velam", 5);
+    assert.equal(phoneticSearch[0]?.slug, "welamboda-20640");
 });

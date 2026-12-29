@@ -3,8 +3,14 @@
  * duplicate-name disambiguation, and trainee practice quiz helpers.
  */
 
-import { HAS_INDIC_SCRIPT_REGEX, resolveAlias } from "./place-aliases";
-import { normalizePostalCode } from "./site";
+import {
+    buildSearchableOfficeMeta,
+    compareRankedOfficeResults,
+    prepareOfficeQuery,
+    scoreOfficeMatch,
+    type RankedOfficeResult,
+    type SearchableOfficeMeta,
+} from "./office-search";
 
 export interface PostalPrefixZone {
     prefix: string; // e.g., "00", "10", "20"
@@ -748,33 +754,23 @@ export function parseRouteQueryPair(
     return { originQuery, destQuery };
 }
 
-function boundedRouteEditDist(a: string, b: string, maxDist: number): number {
-    const lenA = a.length;
-    const lenB = b.length;
-    if (Math.abs(lenA - lenB) > maxDist) return maxDist + 1;
-    if (lenA === 0) return lenB;
-    if (lenB === 0) return lenA;
+const routingMetaCache = new WeakMap<RoutingOfficeNode, SearchableOfficeMeta>();
 
-    let prev = new Array<number>(lenB + 1);
-    let curr = new Array<number>(lenB + 1);
-    for (let j = 0; j <= lenB; j++) prev[j] = j;
-
-    for (let i = 1; i <= lenA; i++) {
-        curr[0] = i;
-        let rowMin = curr[0];
-        const chA = a.charCodeAt(i - 1);
-        for (let j = 1; j <= lenB; j++) {
-            const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
-            const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
-            curr[j] = val;
-            if (val < rowMin) rowMin = val;
-        }
-        if (rowMin > maxDist) return maxDist + 1;
-        const tmp = prev;
-        prev = curr;
-        curr = tmp;
-    }
-    return prev[lenB];
+function getRoutingNodeMeta(node: RoutingOfficeNode): SearchableOfficeMeta {
+    const cached = routingMetaCache.get(node);
+    if (cached) return cached;
+    const meta = buildSearchableOfficeMeta({
+        id: node.id,
+        slug: node.slug,
+        name: node.name,
+        postalCode: node.postalCode,
+        shortCode: node.shortCode,
+        division: node.division,
+        type: node.type,
+        grade: node.grade,
+    });
+    routingMetaCache.set(node, meta);
+    return meta;
 }
 
 function typePreferenceScore(node: RoutingOfficeNode): number {
@@ -787,8 +783,9 @@ function typePreferenceScore(node: RoutingOfficeNode): number {
 }
 
 /**
- * Resolves a town name, 5-digit postcode, short code, Sinhala/Tamil alias, or typo
- * (e.g. "jafna" -> Jaffna) against loaded RoutingOfficeNode entries.
+ * Resolves a town name, 5-digit postcode, short code, Sinhala/Tamil/Romanized alias,
+ * Sri Lankan phonetic spelling variant ("velamboda" -> "Welamboda", "kaluthara" -> "Kalutara"),
+ * or typo ("jafna" -> "Jaffna") against loaded RoutingOfficeNode entries.
  */
 export function resolveOfficeForRoute(
     rawTerm: string,
@@ -797,102 +794,50 @@ export function resolveOfficeForRoute(
     const trimmed = rawTerm.trim();
     if (!trimmed || nodes.length === 0) return null;
 
-    const resolvedTerm = HAS_INDIC_SCRIPT_REGEX.test(trimmed)
-        ? (resolveAlias(trimmed) ?? trimmed)
-        : trimmed;
+    const pq = prepareOfficeQuery(trimmed);
+    if (!pq.qLower) return null;
 
-    const qLower = resolvedTerm.toLowerCase();
-    const qCompact = qLower.replace(/[^a-z0-9]/g, "");
-    const paddedCode = /^\d{1,5}$/.test(resolvedTerm) ? normalizePostalCode(resolvedTerm) : "";
-
-    let bestExact: RoutingOfficeNode | null = null;
-    let bestExactScore = Infinity;
-
-    let bestPrefix: RoutingOfficeNode | null = null;
-    let bestPrefixScore = Infinity;
-
-    let bestFuzzy: RoutingOfficeNode | null = null;
-    let bestFuzzyDist = Infinity;
-    let bestFuzzyScore = Infinity;
-
-    const maxDist = qCompact.length >= 7 ? 2 : qCompact.length >= 4 ? 1 : 0;
+    let best: RankedOfficeResult<RoutingOfficeNode> | null = null;
+    let bestTypeScore = Infinity;
 
     for (const node of nodes) {
-        const nameLower = node.name.trim().toLowerCase();
-        const nameCompact = nameLower.replace(/[^a-z0-9]/g, "");
-        const shortLower = (node.shortCode || "").trim().toLowerCase();
+        const meta = getRoutingNodeMeta(node);
+        const match = scoreOfficeMatch(meta, pq, "name");
+        if (!match) continue;
+        // Never resolve a route endpoint purely from a division name or weak substring
+        if (match.matchKind === "division" || match.matchKind === "contains") continue;
+        if (match.score < 460) continue;
+
         const typeScore = typePreferenceScore(node);
-
-        const isExact =
-            nameLower === qLower ||
-            (qCompact.length >= 2 && nameCompact === qCompact) ||
-            (paddedCode !== "" && node.postalCode === paddedCode) ||
-            (shortLower !== "" && shortLower === qLower);
-
-        if (isExact) {
-            const score = typeScore * 100 + node.name.length;
-            if (score < bestExactScore) {
-                bestExactScore = score;
-                bestExact = node;
-            }
-            continue;
-        }
-
-        const isPrefix =
-            nameLower.startsWith(qLower) ||
-            (qCompact.length >= 3 && nameCompact.startsWith(qCompact)) ||
-            (shortLower !== "" && qLower.length >= 2 && shortLower.startsWith(qLower));
-
-        if (isPrefix) {
-            const score = typeScore * 100 + node.name.length;
-            if (score < bestPrefixScore) {
-                bestPrefixScore = score;
-                bestPrefix = node;
-            }
-            continue;
-        }
-
-        if (maxDist > 0 && !/^\d+$/.test(resolvedTerm)) {
-            const firstWord = nameLower.split(/[\s(/-]+/)[0] || nameCompact;
-            const d1 = boundedRouteEditDist(qCompact, nameCompact, maxDist);
-            const d2 = boundedRouteEditDist(qCompact, firstWord, maxDist);
-            const dist = Math.min(d1, d2);
-            if (dist <= maxDist) {
-                const score = typeScore * 100 + node.name.length;
-                if (dist < bestFuzzyDist || (dist === bestFuzzyDist && score < bestFuzzyScore)) {
-                    bestFuzzyDist = dist;
-                    bestFuzzyScore = score;
-                    bestFuzzy = node;
-                }
-            }
+        if (
+            !best ||
+            match.score > best.score ||
+            (match.score === best.score &&
+                (typeScore < bestTypeScore ||
+                    (typeScore === bestTypeScore && node.name.length < best.item.name.length)))
+        ) {
+            best = {
+                item: node,
+                meta,
+                score: match.score,
+                matchKind: match.matchKind,
+                isCorrection: match.isCorrection,
+            };
+            bestTypeScore = typeScore;
         }
     }
 
-    if (bestExact) return { office: bestExact, isFuzzyMatch: false };
-    if (bestPrefix) return { office: bestPrefix, isFuzzyMatch: false };
-    if (bestFuzzy) return { office: bestFuzzy, isFuzzyMatch: true };
-    return null;
-}
-
-function isMainOrHubOffice(node: RoutingOfficeNode): boolean {
-    return (
-        /^post office$/i.test(node.type || "") ||
-        /supra|rmsc/i.test(node.grade || node.type || "")
-    );
-}
-
-function compareRoutingSearchTier(a: RoutingOfficeNode, b: RoutingOfficeNode): number {
-    const aMain = isMainOrHubOffice(a);
-    const bMain = isMainOrHubOffice(b);
-    if (aMain !== bMain) return aMain ? -1 : 1;
-    if (a.name.length !== b.name.length) return a.name.length - b.name.length;
-    return a.name.localeCompare(b.name);
+    if (!best) return null;
+    return {
+        office: best.item,
+        isFuzzyMatch: best.isCorrection,
+    };
 }
 
 /**
  * Full-scan ranked office search for the Staff Duty Station picker and Mail Route Finder.
- * Evaluates every office so exact/prefix matches (e.g. "kandy") are never truncated by
- * alphabetically earlier Sub Post Offices whose division happens to match.
+ * Evaluates every office with Sri Lankan phonetic & typo awareness so exact/prefix/phonetic
+ * Main PO matches (e.g. "kandy", "velamboda", "kaluthara", "jafna") always rank at the top.
  */
 export function searchRoutingOffices(
     offices: RoutingOfficeNode[],
@@ -902,62 +847,23 @@ export function searchRoutingOffices(
     const trimmed = rawQuery.trim();
     if (!trimmed || offices.length === 0 || limit <= 0) return [];
 
-    const resolvedTerm = HAS_INDIC_SCRIPT_REGEX.test(trimmed)
-        ? (resolveAlias(trimmed) ?? trimmed)
-        : trimmed;
-    const term = resolvedTerm.toLowerCase();
-    const compactTerm = term.replace(/[^a-z0-9]/g, "");
-    const paddedCode = /^\d{1,5}$/.test(resolvedTerm) ? normalizePostalCode(resolvedTerm) : "";
+    const pq = prepareOfficeQuery(trimmed);
+    if (!pq.qLower) return [];
 
-    const tierExact: RoutingOfficeNode[] = [];
-    const tierPrefix: RoutingOfficeNode[] = [];
-    const tierContains: RoutingOfficeNode[] = [];
-    const tierDivision: RoutingOfficeNode[] = [];
-
-    for (const o of offices) {
-        const nameL = o.name.trim().toLowerCase();
-        const nameCompact = nameL.replace(/[^a-z0-9]/g, "");
-        const codeL = (o.postalCode || "").trim().toLowerCase();
-        const shortL = (o.shortCode || "").trim().toLowerCase();
-        const divL = (o.division || "").trim().toLowerCase();
-
-        if (
-            nameL === term ||
-            (compactTerm.length >= 2 && nameCompact === compactTerm) ||
-            codeL === term ||
-            (paddedCode !== "" && codeL === paddedCode) ||
-            (shortL !== "" && shortL === term)
-        ) {
-            tierExact.push(o);
-        } else if (
-            nameL.startsWith(term) ||
-            (compactTerm.length >= 2 && nameCompact.startsWith(compactTerm)) ||
-            codeL.startsWith(term) ||
-            (shortL !== "" && shortL.startsWith(term))
-        ) {
-            tierPrefix.push(o);
-        } else if (
-            nameL.includes(term) ||
-            (compactTerm.length >= 2 && nameCompact.includes(compactTerm))
-        ) {
-            tierContains.push(o);
-        } else if (divL.includes(term)) {
-            tierDivision.push(o);
-        }
+    const scored: RankedOfficeResult<RoutingOfficeNode>[] = [];
+    for (const node of offices) {
+        const meta = getRoutingNodeMeta(node);
+        const match = scoreOfficeMatch(meta, pq, "all");
+        if (!match) continue;
+        scored.push({
+            item: node,
+            meta,
+            score: match.score,
+            matchKind: match.matchKind,
+            isCorrection: match.isCorrection,
+        });
     }
 
-    tierExact.sort(compareRoutingSearchTier);
-    tierPrefix.sort(compareRoutingSearchTier);
-    tierContains.sort(compareRoutingSearchTier);
-    tierDivision.sort(compareRoutingSearchTier);
-
-    const combined = [...tierExact, ...tierPrefix, ...tierContains, ...tierDivision];
-    if (combined.length === 0 && term.length >= 3) {
-        const fuzzy = resolveOfficeForRoute(resolvedTerm, offices);
-        if (fuzzy) {
-            return [fuzzy.office];
-        }
-    }
-
-    return combined.slice(0, limit);
+    scored.sort(compareRankedOfficeResults);
+    return scored.slice(0, limit).map((entry) => entry.item);
 }

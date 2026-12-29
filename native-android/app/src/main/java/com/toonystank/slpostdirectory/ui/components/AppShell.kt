@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -85,9 +86,11 @@ fun MobileTopAppBar(
             .fillMaxWidth()
             .background(colors.background.copy(alpha = 0.94f))
             .windowInsetsPadding(WindowInsets.statusBars),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
             modifier = Modifier
+                .widthIn(max = 960.dp)
                 .fillMaxWidth()
                 .height(54.dp)
                 .padding(horizontal = 14.dp),
@@ -236,11 +239,13 @@ fun MobileBottomTabBar(
             .fillMaxWidth()
             .background(colors.background.copy(alpha = 0.95f))
             .windowInsetsPadding(WindowInsets.navigationBars),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider(thickness = 1.dp, color = colors.border)
         val activeIndex = items.indexOfFirst { it.tab == currentTab }.coerceAtLeast(0)
         BoxWithConstraints(
             modifier = Modifier
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .height(62.dp)
                 .padding(horizontal = 4.dp),

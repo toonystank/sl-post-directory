@@ -1,8 +1,20 @@
 import type { PostOffice, SearchMode, SearchResponse } from "@/components/directory/types";
-import { formatSriLankaPhone, normalizePostalCode, postalCodeSearchVariants } from "./site";
-import { HAS_INDIC_SCRIPT_REGEX, resolveAlias } from "./place-aliases";
+import { formatSriLankaPhone, normalizePostalCode } from "./site";
 import { normalizePlaceName, type PlaceDictionary, type PlaceRecord } from "./address-extract";
 import type { RoutingOfficeNode } from "./mail-routing";
+import {
+    boundedDamerauLevenshtein,
+    buildSearchableOfficeMeta,
+    compareRankedOfficeResults,
+    computeSearchSuggestions,
+    prepareOfficeQuery,
+    scoreOfficeMatch,
+    toSriLankanPhonetic,
+    toSriLankanPhoneticLoose,
+    type RankedOfficeResult,
+    type SearchableOfficeMeta,
+    type SearchMatchKind,
+} from "./office-search";
 
 /**
  * Compact tuple row for a single post office (v3):
@@ -321,11 +333,7 @@ export function decodeOfficeRowToPostOffice(
 
 interface PreparedRow {
     row: CompactOfficeRow;
-    nameLower: string;
-    nameCompact: string;
-    codeLower: string;
-    codeStripped: string;
-    shortCodeLower: string;
+    meta: SearchableOfficeMeta;
     firstChar: string;
     divisionLower: string;
     typeLower: string;
@@ -335,63 +343,6 @@ interface PreparedRow {
     isSupra: boolean;
     rmscLower: string;
     servicesLower: string[];
-}
-
-function cleanOfficeSearchTerm(raw: string): string {
-    const stripped = raw
-        .replace(/\b(post\s*office|main|branch|sub)\b/gi, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    return stripped || raw.trim();
-}
-
-function boundedEditDistance(a: string, b: string, maxDist: number): number {
-    const lenA = a.length;
-    const lenB = b.length;
-    if (Math.abs(lenA - lenB) > maxDist) return maxDist + 1;
-    if (lenA === 0) return lenB;
-    if (lenB === 0) return lenA;
-
-    let prev = new Array<number>(lenB + 1);
-    let curr = new Array<number>(lenB + 1);
-    for (let j = 0; j <= lenB; j++) prev[j] = j;
-
-    for (let i = 1; i <= lenA; i++) {
-        curr[0] = i;
-        let rowMin = curr[0];
-        const chA = a.charCodeAt(i - 1);
-
-        for (let j = 1; j <= lenB; j++) {
-            const cost = chA === b.charCodeAt(j - 1) ? 0 : 1;
-            const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
-            curr[j] = val;
-            if (val < rowMin) rowMin = val;
-        }
-
-        if (rowMin > maxDist) return maxDist + 1;
-        const tmp = prev;
-        prev = curr;
-        curr = tmp;
-    }
-
-    return prev[lenB];
-}
-
-function fuzzyMatchesName(item: PreparedRow, qLower: string, qCompact: string): boolean {
-    if (qLower.length < 4) return false;
-    if (item.nameCompact.includes(qCompact)) return true;
-
-    const maxDist = qLower.length >= 7 ? 2 : 1;
-    const candidateLen = Math.min(item.nameLower.length, qLower.length + maxDist);
-    const candidatePrefix = item.nameLower.slice(0, candidateLen);
-    if (boundedEditDistance(qLower, candidatePrefix, maxDist) <= maxDist) {
-        return true;
-    }
-    const firstWord = item.nameLower.split(" ")[0];
-    if (firstWord && Math.abs(firstWord.length - qLower.length) <= maxDist) {
-        return boundedEditDistance(qLower, firstWord, maxDist) <= maxDist;
-    }
-    return false;
 }
 
 export interface LocalQueryParams {
@@ -415,6 +366,9 @@ export interface RichAutocompleteSuggestion {
     postalCode?: string;
     division?: string;
     kind: "office" | "division";
+    matchKind?: SearchMatchKind;
+    /** True when matched via phonetic, alias, or typo correction rather than literal text match */
+    isCorrection?: boolean;
 }
 
 export class LocalOfficeSearchEngine {
@@ -459,28 +413,35 @@ export class LocalOfficeSearchEngine {
         const rmscsLower = (index.m || []).map((m) => m.toLowerCase());
 
         this.prepared = index.r.map((row) => {
-            const [, slug, name, rawPostalCode, divIdx, typeIdx, , flags, svcIndices, shortCode = "", rmscIdx = -1] = row;
+            const [id, slug, name, rawPostalCode, divIdx, typeIdx, , flags, svcIndices, shortCode = "", rmscIdx = -1] = row;
             const normalizedCode = normalizePostalCode(rawPostalCode);
             if (normalizedCode !== rawPostalCode) {
                 row[3] = normalizedCode;
             }
             this.slugMap.set(slug, row);
-            const nameLower = name.toLowerCase();
-            const codeLower = normalizedCode.toLowerCase();
+            const division = divIdx >= 0 ? (index.d[divIdx] || "") : "";
+            const officeType = typeIdx >= 0 ? (index.t[typeIdx] || "Post Office") : "Post Office";
+            const isSupra = (flags & FLAG_IS_SUPRA) !== 0;
+            const meta = buildSearchableOfficeMeta({
+                id,
+                slug,
+                name,
+                postalCode: normalizedCode,
+                shortCode,
+                division,
+                type: officeType,
+                grade: isSupra ? "Supra" : undefined,
+            });
             return {
                 row,
-                nameLower,
-                nameCompact: nameLower.replace(/[^a-z0-9]/g, ""),
-                codeLower,
-                codeStripped: codeLower.replace(/^0+/, ""),
-                shortCodeLower: shortCode.trim().toLowerCase(),
+                meta,
                 firstChar: name.charAt(0).toUpperCase(),
                 divisionLower: divIdx >= 0 ? (divisionsLower[divIdx] || "") : "",
                 typeLower: typeIdx >= 0 ? (typesLower[typeIdx] || "post office") : "post office",
                 is24Hour: (flags & FLAG_IS_24_HOUR) !== 0,
                 deliveryYes: (flags & FLAG_DELIVERY_YES) !== 0,
                 deliveryNo: (flags & FLAG_DELIVERY_NO) !== 0,
-                isSupra: (flags & FLAG_IS_SUPRA) !== 0,
+                isSupra,
                 rmscLower: rmscIdx >= 0 ? (rmscsLower[rmscIdx] || "") : "",
                 servicesLower: svcIndices.map((idx) => servicesLower[idx] || "").filter(Boolean),
             };
@@ -557,6 +518,7 @@ export class LocalOfficeSearchEngine {
         }
 
         const normMap = new Map<string, PlaceRecord[]>();
+        const phoneticMap = new Map<string, PlaceRecord[]>();
         const postalMap = new Map<string, PlaceRecord[]>();
         const fuzzyBuckets = new Map<string, Array<{ norm: string; records: PlaceRecord[] }>>();
 
@@ -578,6 +540,16 @@ export class LocalOfficeSearchEngine {
                     normMap.set(norm, list);
                 }
                 list.push(record);
+
+                const pKey = toSriLankanPhonetic(norm);
+                if (pKey.length >= 4) {
+                    let pList = phoneticMap.get(pKey);
+                    if (!pList) {
+                        pList = [];
+                        phoneticMap.set(pKey, pList);
+                    }
+                    pList.push(record);
+                }
             }
 
             if (postalCode && /^\d{5}$/.test(postalCode)) {
@@ -610,6 +582,10 @@ export class LocalOfficeSearchEngine {
             }
         }
 
+        for (const records of phoneticMap.values()) {
+            records.sort(sortByCanonical);
+        }
+
         for (const records of postalMap.values()) {
             records.sort(sortByCanonical);
         }
@@ -624,17 +600,46 @@ export class LocalOfficeSearchEngine {
                 maxDist: number
             ): Array<{ record: PlaceRecord; distance: number }> {
                 if (!normalizedName) return [];
-                const bucket = fuzzyBuckets.get(normalizedName.charAt(0));
-                if (!bucket) return [];
                 const matches: Array<{ record: PlaceRecord; distance: number }> = [];
-                for (const entry of bucket) {
-                    if (Math.abs(entry.norm.length - normalizedName.length) > maxDist) {
-                        continue;
+                const seenSlugs = new Set<string>();
+
+                // 1. Check exact Sri Lankan phonetic matches (handles v/w like VELAMBODA -> Welamboda, th/t, etc.)
+                const qPhonetic = toSriLankanPhonetic(normalizedName);
+                if (qPhonetic.length >= 4) {
+                    const phoneticHits = phoneticMap.get(qPhonetic);
+                    if (phoneticHits) {
+                        for (const rec of phoneticHits) {
+                            const key = rec.slug ?? rec.name;
+                            if (!seenSlugs.has(key)) {
+                                seenSlugs.add(key);
+                                matches.push({ record: rec, distance: 1 });
+                            }
+                        }
                     }
-                    const dist = boundedEditDistance(normalizedName, entry.norm, maxDist);
-                    if (dist <= maxDist) {
-                        for (const rec of entry.records) {
-                            matches.push({ record: rec, distance: dist });
+                }
+
+                // 2. Check literal first-letter bucket AND v<->w sibling bucket
+                const firstChar = normalizedName.charAt(0);
+                const bucketKeys = [firstChar];
+                if (firstChar === "v") bucketKeys.push("w");
+                else if (firstChar === "w") bucketKeys.push("v");
+
+                for (const keyChar of bucketKeys) {
+                    const bucket = fuzzyBuckets.get(keyChar);
+                    if (!bucket) continue;
+                    for (const entry of bucket) {
+                        if (Math.abs(entry.norm.length - normalizedName.length) > maxDist) {
+                            continue;
+                        }
+                        const dist = boundedDamerauLevenshtein(normalizedName, entry.norm, maxDist);
+                        if (dist <= maxDist) {
+                            for (const rec of entry.records) {
+                                const dedup = rec.slug ?? rec.name;
+                                if (!seenSlugs.has(dedup)) {
+                                    seenSlugs.add(dedup);
+                                    matches.push({ record: rec, distance: dist });
+                                }
+                            }
                         }
                     }
                 }
@@ -661,10 +666,6 @@ export class LocalOfficeSearchEngine {
         const deliveryFilter = params.delivery || null;
         const rmscFilterLower = (params.rmsc || "").trim().toLowerCase();
         const rawInput = (params.q || "").trim();
-        const rawQ =
-            rawInput && HAS_INDIC_SCRIPT_REGEX.test(rawInput)
-                ? (resolveAlias(rawInput) ?? rawInput)
-                : rawInput;
         const mode: SearchMode = params.mode === "division" ? "division" : "name";
         const cursor = Math.max(0, params.cursor ?? 0);
         const limit = Math.min(Math.max(params.limit ?? 24, 1), 100);
@@ -708,69 +709,39 @@ export class LocalOfficeSearchEngine {
             pool = pool.filter((item) => item.rmscLower.includes(rmscFilterLower));
         }
 
-        let ranked: PreparedRow[];
-        if (!rawQ) {
-            ranked = pool;
-        } else if (mode === "division") {
-            const qLower = rawQ.toLowerCase();
-            const prefix: PreparedRow[] = [];
-            const contains: PreparedRow[] = [];
-            for (const item of pool) {
-                if (item.divisionLower.startsWith(qLower)) prefix.push(item);
-                else if (item.divisionLower.includes(qLower)) contains.push(item);
-            }
-            ranked = [...prefix, ...contains];
+        let rankedRows: PreparedRow[];
+        let suggestions: SearchResponse["suggestions"];
+
+        if (!rawInput) {
+            rankedRows = pool;
         } else {
-            const primaryTerm = cleanOfficeSearchTerm(rawQ);
-            const qLower = primaryTerm.toLowerCase();
-            const qCompact = qLower.replace(/[^a-z0-9]/g, "");
-            const codeVariants = postalCodeSearchVariants(primaryTerm).map((v) => v.toLowerCase());
-            const exact: PreparedRow[] = [];
-            const prefix: PreparedRow[] = [];
-            const contains: PreparedRow[] = [];
-            const fuzzy: PreparedRow[] = [];
-
+            const pq = prepareOfficeQuery(rawInput);
+            const scored: RankedOfficeResult<PreparedRow>[] = [];
             for (const item of pool) {
-                const isCodeExact =
-                    item.codeLower === qLower ||
-                    (codeVariants.length > 0 &&
-                        (codeVariants.includes(item.codeLower) ||
-                            (item.codeStripped !== "" && codeVariants.includes(item.codeStripped))));
-                const isShortExact = item.shortCodeLower !== "" && item.shortCodeLower === qLower;
-                const isCodePrefix =
-                    item.codeLower.startsWith(qLower) ||
-                    (codeVariants.length > 0 &&
-                        codeVariants.some(
-                            (v) =>
-                                item.codeLower.startsWith(v) ||
-                                (item.codeStripped !== "" && item.codeStripped.startsWith(v))
-                        ));
-                const isShortPrefix =
-                    item.shortCodeLower !== "" && item.shortCodeLower.startsWith(qLower);
-                const isCodeContains =
-                    item.codeLower.includes(qLower) ||
-                    (codeVariants.length > 0 &&
-                        codeVariants.some((v) => item.codeLower.includes(v)));
-
-                if (item.nameLower === qLower || isCodeExact || isShortExact) {
-                    exact.push(item);
-                } else if (item.nameLower.startsWith(qLower) || isCodePrefix || isShortPrefix) {
-                    prefix.push(item);
-                } else if (
-                    item.nameLower.includes(qLower) ||
-                    isCodeContains ||
-                    item.divisionLower.includes(qLower)
-                ) {
-                    contains.push(item);
-                } else if (fuzzyMatchesName(item, qLower, qCompact)) {
-                    fuzzy.push(item);
+                const match = scoreOfficeMatch(item.meta, pq, mode);
+                if (match) {
+                    scored.push({
+                        item,
+                        meta: item.meta,
+                        score: match.score,
+                        matchKind: match.matchKind,
+                        isCorrection: match.isCorrection,
+                    });
                 }
             }
-            ranked = [...exact, ...prefix, ...contains, ...fuzzy];
+            scored.sort(compareRankedOfficeResults);
+            rankedRows = scored.map((s) => s.item);
+
+            if (mode === "name" && cursor === 0) {
+                const hints = computeSearchSuggestions(pq, scored, 2);
+                if (hints.length > 0) {
+                    suggestions = hints;
+                }
+            }
         }
 
-        const total = ranked.length;
-        const slice = ranked.slice(cursor, cursor + limit);
+        const total = rankedRows.length;
+        const slice = rankedRows.slice(cursor, cursor + limit);
         const offices = slice.map((item) =>
             decodeOfficeRowToPostOffice(
                 this.index,
@@ -780,7 +751,12 @@ export class LocalOfficeSearchEngine {
         );
         const nextCursor = cursor + limit < total ? cursor + limit : null;
 
-        return { offices, total, nextCursor };
+        return {
+            offices,
+            total,
+            nextCursor,
+            ...(suggestions ? { suggestions } : {}),
+        };
     }
 
     autocompleteRich(
@@ -790,105 +766,102 @@ export class LocalOfficeSearchEngine {
     ): RichAutocompleteSuggestion[] {
         const rawTrimmed = rawQ.trim();
         if (!rawTrimmed) return [];
-        const trimmed = HAS_INDIC_SCRIPT_REGEX.test(rawTrimmed)
-            ? (resolveAlias(rawTrimmed) ?? rawTrimmed)
-            : rawTrimmed;
-        const qLower = trimmed.toLowerCase();
+        const pq = prepareOfficeQuery(rawTrimmed);
+        if (!pq.qLower) return [];
 
         if (mode === "division") {
+            const scoredDivs: Array<{
+                div: string;
+                score: number;
+                matchKind: SearchMatchKind;
+                isCorrection: boolean;
+            }> = [];
             const seen = new Set<string>();
-            const prefix: RichAutocompleteSuggestion[] = [];
-            const contains: RichAutocompleteSuggestion[] = [];
             for (const div of this.index.d) {
+                if (!div || seen.has(div)) continue;
+                seen.add(div);
                 const lower = div.toLowerCase();
-                if (lower.startsWith(qLower)) {
-                    if (!seen.has(div)) {
-                        seen.add(div);
-                        prefix.push({ label: div, queryValue: div, division: div, kind: "division" });
-                    }
-                } else if (lower.includes(qLower)) {
-                    if (!seen.has(div)) {
-                        seen.add(div);
-                        contains.push({ label: div, queryValue: div, division: div, kind: "division" });
+                const compact = lower.replace(/[^a-z0-9]/g, "");
+                const strict = toSriLankanPhonetic(compact);
+                const loose = toSriLankanPhoneticLoose(strict);
+
+                if (lower === pq.qLower || (pq.qCompact && compact === pq.qCompact)) {
+                    scoredDivs.push({ div, score: 1000, matchKind: "exact", isCorrection: false });
+                } else if (pq.qStrict.length >= 3 && strict === pq.qStrict) {
+                    scoredDivs.push({ div, score: 900, matchKind: "phonetic", isCorrection: true });
+                } else if (lower.startsWith(pq.qLower) || (pq.qCompact.length >= 2 && compact.startsWith(pq.qCompact))) {
+                    scoredDivs.push({ div, score: 800, matchKind: "prefix", isCorrection: false });
+                } else if (pq.qStrict.length >= 3 && strict.startsWith(pq.qStrict)) {
+                    scoredDivs.push({ div, score: 720, matchKind: "phonetic", isCorrection: true });
+                } else if (lower.includes(pq.qLower) || (pq.qCompact.length >= 3 && compact.includes(pq.qCompact))) {
+                    scoredDivs.push({ div, score: 600, matchKind: "contains", isCorrection: false });
+                } else if (pq.qLoose.length >= 4 && (loose === pq.qLoose || loose.startsWith(pq.qLoose))) {
+                    scoredDivs.push({ div, score: 560, matchKind: "phonetic", isCorrection: true });
+                } else if (!pq.isNumeric && pq.qStrict.length >= 4) {
+                    const maxDist = pq.qStrict.length >= 7 ? 2 : 1;
+                    const d = boundedDamerauLevenshtein(
+                        pq.qStrict,
+                        strict.slice(0, Math.min(strict.length, pq.qStrict.length + maxDist)),
+                        maxDist
+                    );
+                    if (d <= maxDist) {
+                        scoredDivs.push({ div, score: 480 - d * 50, matchKind: "fuzzy", isCorrection: true });
                     }
                 }
             }
-            return [...prefix, ...contains].slice(0, maxResults);
+            scoredDivs.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.div.localeCompare(b.div)));
+            return scoredDivs.slice(0, maxResults).map((entry) => ({
+                label: entry.div,
+                queryValue: entry.div,
+                division: entry.div,
+                kind: "division",
+                matchKind: entry.matchKind,
+                isCorrection: entry.isCorrection,
+            }));
         }
 
-        const isNumeric = /^\d+$/.test(trimmed);
-        const codeVariants = postalCodeSearchVariants(trimmed).map((v) => v.toLowerCase());
-        const qCompact = qLower.replace(/[^a-z0-9]/g, "");
-        const exact: CompactOfficeRow[] = [];
-        const prefix: CompactOfficeRow[] = [];
-        const contains: CompactOfficeRow[] = [];
-        const fuzzy: CompactOfficeRow[] = [];
-
+        const scored: RankedOfficeResult<PreparedRow>[] = [];
         for (const item of this.prepared) {
-            const isCodeExact =
-                item.codeLower === qLower ||
-                (codeVariants.length > 0 &&
-                    (codeVariants.includes(item.codeLower) ||
-                        (item.codeStripped !== "" && codeVariants.includes(item.codeStripped))));
-            const isShortExact = item.shortCodeLower !== "" && item.shortCodeLower === qLower;
-            const isCodePrefix =
-                item.codeLower.startsWith(qLower) ||
-                (codeVariants.length > 0 &&
-                    codeVariants.some(
-                        (v) =>
-                            item.codeLower.startsWith(v) ||
-                            (item.codeStripped !== "" && item.codeStripped.startsWith(v))
-                    ));
-            const isShortPrefix =
-                item.shortCodeLower !== "" && item.shortCodeLower.startsWith(qLower);
-            const isCodeContains =
-                item.codeLower.includes(qLower) ||
-                (codeVariants.length > 0 && codeVariants.some((v) => item.codeLower.includes(v)));
-
-            if (item.nameLower === qLower || isCodeExact || isShortExact) {
-                exact.push(item.row);
-            } else if (item.nameLower.startsWith(qLower) || isCodePrefix || isShortPrefix) {
-                prefix.push(item.row);
-            } else if (
-                item.nameLower.includes(qLower) ||
-                isCodeContains ||
-                (mode === "all" && item.divisionLower.includes(qLower))
-            ) {
-                contains.push(item.row);
-            } else if (
-                !isNumeric &&
-                exact.length + prefix.length + contains.length < maxResults &&
-                fuzzyMatchesName(item, qLower, qCompact)
-            ) {
-                fuzzy.push(item.row);
-            }
+            const match = scoreOfficeMatch(item.meta, pq, mode);
+            if (!match) continue;
+            // In "name" autocomplete, skip low-signal division-only matches when strong name matches exist
+            if (mode === "name" && match.matchKind === "division") continue;
+            scored.push({
+                item,
+                meta: item.meta,
+                score: match.score,
+                matchKind: match.matchKind,
+                isCorrection: match.isCorrection,
+            });
         }
+
+        scored.sort(compareRankedOfficeResults);
 
         const suggestions: RichAutocompleteSuggestion[] = [];
         const seen = new Set<string>();
-        for (const bucket of [exact, prefix, contains, fuzzy]) {
-            for (const row of bucket) {
-                const [, slug, name, postalCode, divIdx, , , , , shortCode = ""] = row;
-                const division = divIdx >= 0 ? this.index.d[divIdx] : undefined;
-                const label =
-                    isNumeric && postalCode
-                        ? `${name} (${postalCode})`
-                        : shortCode && shortCode.toLowerCase() === qLower
-                          ? `${name} [${shortCode}]`
-                          : name;
-                const dedupKey = `${name.toLowerCase()}|${postalCode}`;
-                if (!seen.has(dedupKey)) {
-                    seen.add(dedupKey);
-                    suggestions.push({
-                        label,
-                        queryValue: name,
-                        slug,
-                        postalCode: postalCode || undefined,
-                        division,
-                        kind: "office",
-                    });
-                    if (suggestions.length >= maxResults) return suggestions;
-                }
+        for (const entry of scored) {
+            const [, slug, name, postalCode, divIdx, , , , , shortCode = ""] = entry.item.row;
+            const division = divIdx >= 0 ? this.index.d[divIdx] : undefined;
+            const label =
+                pq.isNumeric && postalCode
+                    ? `${name} (${postalCode})`
+                    : shortCode && shortCode.toLowerCase() === pq.qLower
+                      ? `${name} [${shortCode}]`
+                      : name;
+            const dedupKey = `${name.toLowerCase()}|${postalCode}`;
+            if (!seen.has(dedupKey)) {
+                seen.add(dedupKey);
+                suggestions.push({
+                    label,
+                    queryValue: name,
+                    slug,
+                    postalCode: postalCode || undefined,
+                    division,
+                    kind: "office",
+                    matchKind: entry.matchKind,
+                    isCorrection: entry.isCorrection,
+                });
+                if (suggestions.length >= maxResults) return suggestions;
             }
         }
         return suggestions;

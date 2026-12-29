@@ -115,6 +115,15 @@ test("predictSearchCompletion predicts next words for countries, COD, domestic w
     });
     assert.equal(cod.ghostSuffix, "5000 1kg");
     assert.ok(cod.chips.some((c) => c.label === "5000"));
+    // COD chips should not highlight 5000 as primary while the COD card defaults to Rs. 2,500
+    assert.equal(cod.chips.some((c) => c.primary), false);
+
+    // 7-digit COD amount must still be recognized as an amount (no amount chips popping back up)
+    const codLarge = predictSearchCompletion({
+        draftText: "cod 1kg 1000000",
+        committedCodes: [],
+    });
+    assert.deepEqual(codLarge.chips, []);
 
     // Weight next words
     const weight = predictSearchCompletion({
@@ -156,4 +165,58 @@ test("predictSearchCompletion returns empty starter chips when draft and committ
 
     const emptySi = predictSearchCompletion({ draftText: "   ", committedCodes: [], locale: "si" });
     assert.deepEqual(emptySi.chips, []);
+});
+
+test("predictSearchCompletion surfaces inline Tab-accept correction for phonetic office matches (e.g. velimada -> Welimada)", () => {
+    const pred = predictSearchCompletion({
+        draftText: "velimada",
+        committedCodes: [],
+        officeSuggestions: [
+            {
+                label: "Welimada",
+                queryValue: "Welimada",
+                slug: "welimada-90200",
+                postalCode: "90200",
+                kind: "office",
+                matchKind: "phonetic",
+                isCorrection: true,
+            },
+        ],
+    });
+    assert.equal(pred.ghostSuffix, "");
+    assert.equal(pred.correctionLabel, "Welimada");
+    assert.equal(pred.ghostAcceptDraft, "Welimada");
+    assert.equal(pred.chips[0]?.primary, true);
+    assert.equal(pred.chips[0]?.isCorrection, true);
+
+    // When literal prefix exists alongside phonetic twin ("velam" -> Velamboda + Welamboda),
+    // keeps inline suffix for Velamboda and marks Welamboda chip as a phonetic match.
+    const dualPred = predictSearchCompletion({
+        draftText: "velam",
+        committedCodes: [],
+        officeSuggestions: [
+            {
+                label: "Velamboda",
+                queryValue: "Velamboda",
+                slug: "velamboda-20640",
+                postalCode: "20640",
+                kind: "office",
+                matchKind: "prefix",
+                isCorrection: false,
+            },
+            {
+                label: "Welamboda",
+                queryValue: "Welamboda",
+                slug: "welamboda-20640",
+                postalCode: "20640",
+                kind: "office",
+                matchKind: "phonetic",
+                isCorrection: true,
+            },
+        ],
+    });
+    assert.equal(dualPred.ghostSuffix, "boda");
+    assert.equal(dualPred.ghostAcceptDraft, "Velamboda");
+    assert.equal(dualPred.chips[1]?.label, "Welamboda");
+    assert.equal(dualPred.chips[1]?.isCorrection, true);
 });

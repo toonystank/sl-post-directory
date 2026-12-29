@@ -30,10 +30,15 @@ export interface PostOffice {
     }[];
 }
 
+import type { SearchSuggestionHint } from "@/lib/office-search";
+
+export type { SearchSuggestionHint };
+
 export interface SearchResponse {
     offices: PostOffice[];
     total: number;
     nextCursor: number | null;
+    suggestions?: SearchSuggestionHint[];
 }
 
 export type SearchMode = "name" | "division";

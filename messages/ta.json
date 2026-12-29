@@ -31,7 +31,7 @@
     "loadMore": "மேலும் காட்டு",
     "loading": "ஏற்றுகிறது…",
     "endOf": "பட்டியலின் முடிவு · {count} நிலையங்கள்",
-    "subOffices": "{count} உப நிலையங்கள்",
+    "subOffices": "{count, plural, one {# உப நிலையம்} other {# உப நிலையங்கள்}}",
     "controlledBy": "கட்டுப்படுத்துவது",
     "colName": "பெயர்",
     "colPostcode": "தபால் குறியீடு",
@@ -48,7 +48,10 @@
     "smartMatched": "\"{token}\" பொருந்தியது",
     "smartPreviewRoute": "அஞ்சல் வழி முன்னோட்டம்",
     "smartOpenRoute": "வழியைத் திற: {from} → {to}",
-    "smartBezelHint": "குறியீடு · கட்டணம் · தடம் · OCR"
+    "smartBezelHint": "குறியீடு · கட்டணம் · தடம் · OCR",
+    "didYouMean": "நீங்கள் தேடியது",
+    "alsoMatching": "இதும் பொருந்தும்",
+    "similarMatchBadge": "ஒத்தது"
   },
   "Filters": {
     "alphabetical": "முதல் எழுத்து",
@@ -185,7 +188,7 @@
     "network": "தபால் வலையமைப்பு",
     "networkLede": "விநியோகச் சங்கிலியில் இந்த நிலையத்தின் இடம்.",
     "controlledBy": "கட்டுப்படுத்துவது",
-    "controls": "{count} உப நிலையங்களைக் கட்டுப்படுத்துகிறது",
+    "controls": "{count, plural, one {# உப நிலையத்தைக் கட்டுப்படுத்துகிறது} other {# உப நிலையங்களைக் கட்டுப்படுத்துகிறது}}",
     "photos": "புகைப்படங்கள்",
     "photosLede": "இந்த நிலையத்திற்குச் சென்றவர்கள் பகிர்ந்த படங்கள்.",
     "addPhoto": "புகைப்படம் சேர்",

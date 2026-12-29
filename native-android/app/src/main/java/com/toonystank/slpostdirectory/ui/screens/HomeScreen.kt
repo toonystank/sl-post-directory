@@ -35,9 +35,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +75,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.GuideArticle
 import com.toonystank.slpostdirectory.data.NativeSmartIntent
 import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesEngine
 import com.toonystank.slpostdirectory.data.SmartPredictChip
@@ -97,6 +103,7 @@ import com.toonystank.slpostdirectory.ui.components.PostalStripeBar
 import com.toonystank.slpostdirectory.ui.components.PostmarkStamp
 import com.toonystank.slpostdirectory.ui.components.rememberHeroSceneController
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
+import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -147,15 +154,25 @@ fun HomeScreen(
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
+    val perf = LocalPerformanceConfig.current
+    val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
     var divisionsExpanded by remember { mutableStateOf(false) }
     var weightOverrideGrams by remember { mutableStateOf<Int?>(null) }
     var codAmountOverride by remember { mutableStateOf<Int?>(null) }
 
-    val heroSceneController = rememberHeroSceneController(isPaused = searchExpanded)
+    val searchUiExpanded = searchExpanded
+    val isHeroOffScreen by remember { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
+    val isListScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+    val heroSceneController = rememberHeroSceneController(
+        isPaused = searchUiExpanded || isHeroOffScreen || isListScrolling,
+    )
 
-    BackHandler(enabled = searchExpanded) {
+    BackHandler(enabled = searchUiExpanded) {
+        focusManager.clearFocus()
+        searchQuery = ""
         searchExpanded = false
     }
 
@@ -170,6 +187,7 @@ fun HomeScreen(
     var smartIntent by remember { mutableStateOf<NativeSmartIntent?>(null) }
     var predictChips by remember { mutableStateOf<List<SmartPredictChip>>(emptyList()) }
     var officeMatches by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
+    var officeSuggestions by remember { mutableStateOf<List<OfficeSuggestionHint>>(emptyList()) }
 
     // Reset manual weight/amount overrides whenever the user edits the query text
     LaunchedEffect(searchQuery) {
@@ -177,19 +195,18 @@ fun HomeScreen(
         codAmountOverride = null
     }
 
-    // Run smart intent + 4,036-office search off the main thread with crisp debounce for older devices
+    // Run smart intent immediately (<1ms) and debounce 4,036-office search slightly so rapid typing
+    // ("c" -> "co" -> "cos" -> "cod") never flashes transient 2-letter office dropdowns.
     LaunchedEffect(searchQuery, officesLoaded, strings.code, weightOverrideGrams, codAmountOverride) {
         val q = searchQuery.trim()
         if (q.isEmpty()) {
             smartIntent = null
             predictChips = emptyList()
             officeMatches = emptyList()
+            officeSuggestions = emptyList()
             return@LaunchedEffect
         }
-        if (weightOverrideGrams == null && codAmountOverride == null) {
-            delay(65)
-        }
-        val (intentRes, chipsRes, matchesRes) = withContext(Dispatchers.Default) {
+        val (intentRes, chipsRes, suppressOffices) = withContext(Dispatchers.Default) {
             val intent = SmartSearchEngine.parseIntent(
                 rawQuery = q,
                 ratesEngine = ratesEngine,
@@ -198,15 +215,22 @@ fun HomeScreen(
                 overrideCodAmount = codAmountOverride,
             )
             val chips = SmartSearchEngine.predictChips(q, intent)
-            val suppressOffices = SmartSearchEngine.shouldSuppressOfficeMatches(intent)
-            val matches = if (officesLoaded && q.length >= 2 && !suppressOffices) {
-                officeRepo.search(query = q, mode = "all", limit = 4).first
-            } else emptyList()
-            Triple(intent, chips, matches)
+            val suppress = SmartSearchEngine.shouldSuppressOfficeMatches(intent)
+            Triple(intent, chips, suppress)
         }
         smartIntent = intentRes
         predictChips = chipsRes
-        officeMatches = matchesRes
+        if (!officesLoaded || q.length < 2 || suppressOffices) {
+            officeMatches = emptyList()
+            officeSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(130)
+        val searchRes = withContext(Dispatchers.Default) {
+            officeRepo.searchWithSuggestions(query = q, mode = "all", limit = 4)
+        }
+        officeMatches = searchRes.offices
+        officeSuggestions = searchRes.suggestions
     }
 
     fun submitSearch(raw: String = searchQuery) {
@@ -231,7 +255,7 @@ fun HomeScreen(
                 return
             }
             is NativeSmartIntent.Cod -> {
-                onOpenCalculator("cod", null, intent.weightGrams, intent.codAmount)
+                onOpenCalculator("cod", null, intent.weightGrams, intent.codAmount.coerceIn(100, 100_000))
                 return
             }
             is NativeSmartIntent.International -> {
@@ -258,21 +282,22 @@ fun HomeScreen(
         }
     }
 
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val isWide = screenWidth >= 600.dp
+    val horizontalPad = ((screenWidth - 920.dp) / 2).coerceAtLeast(16.dp)
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = if (isWide) 16.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 14.dp),
     ) {
         // 1. Breaking Postal Alert Strip (only shown for live ALERT advisories, collapses when searching)
         if (featuredAlert != null) {
             item(key = "alert") {
-                AnimatedVisibility(
-                    visible = !searchExpanded,
-                    enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-                    exit = shrinkVertically(tween(220)) + fadeOut(tween(150)),
-                ) {
+                val alertCard: @Composable () -> Unit = {
                     BrutalistCard(
                         cornerRadius = 8.dp,
                         shadowOffset = 2.dp,
@@ -329,16 +354,23 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (perf.animateSearchTransitions) {
+                    AnimatedVisibility(
+                        visible = !searchUiExpanded,
+                        enter = expandVertically(tween(160, easing = FastOutSlowInEasing)) + fadeIn(tween(140)),
+                        exit = shrinkVertically(tween(140)) + fadeOut(tween(100)),
+                    ) {
+                        alertCard()
+                    }
+                } else if (!searchUiExpanded) {
+                    alertCard()
+                }
             }
         }
 
         // 2. Signature Animated Hero Split: Background Paper-Plane/Flyby + Copy Left + Animated PillarBox & Postmarks Right
         item(key = "hero") {
-            AnimatedVisibility(
-                visible = !searchExpanded,
-                enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
-                exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(150)),
-            ) {
+            val heroContent: @Composable () -> Unit = {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     // Full-width flying origami plane & airmail envelope layer behind hero
                     HeroBackgroundFlybyLayer(
@@ -348,40 +380,67 @@ fun HomeScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 8.dp),
+                        verticalAlignment = if (isWide) Alignment.CenterVertically else Alignment.Top,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.homeKicker.replace("4,036", "%,d".format(totalOffices.coerceAtLeast(4036))),
+                                text = strings.homeKicker
+                                    .replace("4,036 OFFICES", "%,d\u00A0OFFICES".format(totalOffices.coerceAtLeast(4036)))
+                                    .replace("4,036", "%,d".format(totalOffices.coerceAtLeast(4036))),
                                 color = colors.primary,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = if (isWide) 11.sp else 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp,
+                                letterSpacing = if (isWide) 0.7.sp else 0.45.sp,
+                                lineHeight = 14.sp,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = strings.homeHeadline,
                                 color = colors.foreground,
-                                fontSize = 23.sp,
+                                fontSize = if (isWide) 28.sp else 23.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                lineHeight = 25.sp,
+                                lineHeight = if (isWide) 32.sp else 25.sp,
                                 letterSpacing = (-0.5).sp,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = strings.homeLede,
                                 color = colors.mutedForeground,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
+                                fontSize = if (isWide) 13.5.sp else 12.sp,
+                                lineHeight = if (isWide) 19.sp else 16.sp,
+                                modifier = Modifier.widthIn(max = 580.dp),
                             )
                         }
 
                         // Exact Animated PillarBox + Colombo GPO & Kandy Curved Postmarks (tap to animate!)
-                        AnimatedHeroPostalCluster(controller = heroSceneController)
+                        AnimatedHeroPostalCluster(
+                            controller = heroSceneController,
+                            modifier = if (isWide) {
+                                Modifier
+                                    .padding(end = 6.dp)
+                                    .graphicsLayer {
+                                        scaleX = 1.12f
+                                        scaleY = 1.12f
+                                    }
+                            } else {
+                                Modifier
+                            },
+                        )
                     }
                 }
+            }
+            if (perf.animateSearchTransitions) {
+                AnimatedVisibility(
+                    visible = !searchUiExpanded,
+                    enter = expandVertically(tween(160, easing = FastOutSlowInEasing)) + fadeIn(tween(140)),
+                    exit = shrinkVertically(tween(140, easing = FastOutSlowInEasing)) + fadeOut(tween(100)),
+                ) {
+                    heroContent()
+                }
+            } else if (!searchUiExpanded) {
+                heroContent()
             }
         }
 
@@ -394,9 +453,11 @@ fun HomeScreen(
                 smartIntent = smartIntent,
                 predictChips = predictChips,
                 officeMatches = officeMatches,
+                officeSuggestions = officeSuggestions,
                 ratesEngine = ratesEngine,
                 currency = currency,
                 lkrPerUsd = lkrPerUsd,
+                isListScrolling = isListScrolling,
                 onQueryChange = { searchQuery = it },
                 onExpandedChange = { searchExpanded = it },
                 onOverrideWeight = { w -> weightOverrideGrams = w },
@@ -435,7 +496,7 @@ fun HomeScreen(
             )
         }
 
-        // 4. Postal Utilities 2x2 Tactile 3D Tiles with Micro-Icon Press Motion + Secondary Row
+        // 4. Postal Utilities: 4-column row on tablet/landscape (>= 600dp), 2x2 grid on phones
         item(key = "quick_tools") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -446,61 +507,114 @@ fun HomeScreen(
                     letterSpacing = (-0.3).sp,
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    UtilityHeroTile(
-                        title = strings.toolIntl,
-                        subtitle = strings.toolIntlSub,
-                        icon = Icons.Outlined.Flight,
-                        faceColor = colors.airBlue,
-                        lipColor = colors.airBlueLip,
-                        contentColor = Color.White,
-                        stripeFrame = "par_avion",
-                        iconPressRotation = 10f,
-                        onClick = { onOpenCalculator("intl", null, null, null) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    UtilityHeroTile(
-                        title = strings.toolCod,
-                        subtitle = strings.toolCodSub,
-                        icon = Icons.Outlined.Payments,
-                        faceColor = colors.codGreen,
-                        lipColor = colors.codGreenLip,
-                        contentColor = Color.White,
-                        iconPressRotation = -8f,
-                        onClick = { onOpenCalculator("cod", null, null, null) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        UtilityHeroTile(
+                            title = strings.toolIntl,
+                            subtitle = strings.toolIntlSub,
+                            icon = Icons.Outlined.Flight,
+                            faceColor = colors.airBlue,
+                            lipColor = colors.airBlueLip,
+                            contentColor = Color.White,
+                            stripeFrame = "par_avion",
+                            iconPressRotation = 10f,
+                            onClick = { onOpenCalculator("intl", null, null, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UtilityHeroTile(
+                            title = strings.toolCod,
+                            subtitle = strings.toolCodSub,
+                            icon = Icons.Outlined.Payments,
+                            faceColor = colors.codGreen,
+                            lipColor = colors.codGreenLip,
+                            contentColor = Color.White,
+                            iconPressRotation = -8f,
+                            onClick = { onOpenCalculator("cod", null, null, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UtilityHeroTile(
+                            title = strings.toolTrack,
+                            subtitle = strings.toolTrackSub,
+                            icon = Icons.Outlined.Inventory2,
+                            faceColor = colors.primary,
+                            lipColor = colors.redLip,
+                            contentColor = Color.White,
+                            iconPressRotation = 0f,
+                            onClick = { onOpenTrack(null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UtilityHeroTile(
+                            title = strings.toolLocal,
+                            subtitle = strings.toolLocalSub,
+                            icon = Icons.Outlined.Mail,
+                            faceColor = colors.secondary,
+                            lipColor = colors.yellowLip,
+                            contentColor = colors.secondaryForeground,
+                            iconPressRotation = -8f,
+                            onClick = { onOpenCalculator("local", null, null, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        UtilityHeroTile(
+                            title = strings.toolIntl,
+                            subtitle = strings.toolIntlSub,
+                            icon = Icons.Outlined.Flight,
+                            faceColor = colors.airBlue,
+                            lipColor = colors.airBlueLip,
+                            contentColor = Color.White,
+                            stripeFrame = "par_avion",
+                            iconPressRotation = 10f,
+                            onClick = { onOpenCalculator("intl", null, null, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UtilityHeroTile(
+                            title = strings.toolCod,
+                            subtitle = strings.toolCodSub,
+                            icon = Icons.Outlined.Payments,
+                            faceColor = colors.codGreen,
+                            lipColor = colors.codGreenLip,
+                            contentColor = Color.White,
+                            iconPressRotation = -8f,
+                            onClick = { onOpenCalculator("cod", null, null, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    UtilityHeroTile(
-                        title = strings.toolTrack,
-                        subtitle = strings.toolTrackSub,
-                        icon = Icons.Outlined.Inventory2,
-                        faceColor = colors.primary,
-                        lipColor = colors.redLip,
-                        contentColor = Color.White,
-                        iconPressRotation = 0f,
-                        onClick = { onOpenTrack(null) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    UtilityHeroTile(
-                        title = strings.toolLocal,
-                        subtitle = strings.toolLocalSub,
-                        icon = Icons.Outlined.Mail,
-                        faceColor = colors.secondary,
-                        lipColor = colors.yellowLip,
-                        contentColor = colors.secondaryForeground,
-                        iconPressRotation = -8f,
-                        onClick = { onOpenCalculator("local", null, null, null) },
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        UtilityHeroTile(
+                            title = strings.toolTrack,
+                            subtitle = strings.toolTrackSub,
+                            icon = Icons.Outlined.Inventory2,
+                            faceColor = colors.primary,
+                            lipColor = colors.redLip,
+                            contentColor = Color.White,
+                            iconPressRotation = 0f,
+                            onClick = { onOpenTrack(null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UtilityHeroTile(
+                            title = strings.toolLocal,
+                            subtitle = strings.toolLocalSub,
+                            icon = Icons.Outlined.Mail,
+                            faceColor = colors.secondary,
+                            lipColor = colors.yellowLip,
+                            contentColor = colors.secondaryForeground,
+                            iconPressRotation = -8f,
+                            onClick = { onOpenCalculator("local", null, null, null) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
 
                 // Secondary Utilities: Directory & Postal News
@@ -626,7 +740,7 @@ fun HomeScreen(
                     )
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(POPULAR_RATES) { item ->
+                    items(POPULAR_RATES, key = { it.label }) { item ->
                         Row(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -661,7 +775,13 @@ fun HomeScreen(
                         .background(colors.card)
                         .border(1.dp, colors.border, RoundedCornerShape(16.dp))
                         .padding(14.dp)
-                        .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+                        .then(
+                            if (perf.animateSearchTransitions) {
+                                Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
+                            } else {
+                                Modifier
+                            },
+                        ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -712,7 +832,7 @@ fun HomeScreen(
                         }
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(divisions) { div ->
+                            items(divisions, key = { it }) { div ->
                                 DivisionPill(div) { onOpenBrowse("", div, false) }
                             }
                         }
@@ -745,65 +865,28 @@ fun HomeScreen(
                 }
             }
 
-            items(latestGuides.take(2), key = { "home_guide_${it.slug}" }) { guide ->
-                BrutalistCard(
-                    cornerRadius = 10.dp,
-                    shadowOffset = 3.dp,
-                    modifier = Modifier.clickable { onOpenGuide(guide) },
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+            val homeGuides = latestGuides.take(2)
+            if (isWide && homeGuides.size > 1) {
+                item(key = "home_guides_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            val badgeBg = when (guide.category) {
-                                "ALERT" -> colors.primary
-                                "TARIFF" -> colors.secondary
-                                else -> colors.muted
-                            }
-                            val badgeFg = when (guide.category) {
-                                "ALERT" -> colors.primaryForeground
-                                "TARIFF" -> colors.secondaryForeground
-                                else -> colors.foreground
-                            }
-                            Text(
-                                text = guide.category,
-                                color = badgeFg,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(badgeBg)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                            Text(
-                                text = "${guide.date} · ${guide.readingTime} min read",
-                                color = colors.mutedForeground,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.5.sp,
+                        homeGuides.forEach { guide ->
+                            HomeGuidePreviewCard(
+                                guide = guide,
+                                onClick = { onOpenGuide(guide) },
+                                modifier = Modifier.weight(1f),
                             )
                         }
-                        Text(
-                            text = guide.title,
-                            color = colors.foreground,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = guide.excerpt,
-                            color = colors.mutedForeground,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
+                }
+            } else {
+                items(homeGuides, key = { "home_guide_${it.slug}" }) { guide ->
+                    HomeGuidePreviewCard(
+                        guide = guide,
+                        onClick = { onOpenGuide(guide) },
+                    )
                 }
             }
         }
@@ -838,7 +921,16 @@ fun HomeScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            PostmarkStamp(code = currency, label = "TARIFF 2026", size = 54.dp, rotateDegrees = -10f, toneRed = true)
+                            PostmarkStamp(
+                                code = currency,
+                                label = "TARIFF 2026",
+                                subLabel = "RATES",
+                                lowerLabel = "SL POST",
+                                bottomLabel = "SRI LANKA",
+                                size = 68.dp,
+                                rotateDegrees = -10f,
+                                toneRed = true,
+                            )
                         }
                         Button(
                             onClick = { onOpenCalculator("intl", null, null, null) },
@@ -869,6 +961,74 @@ fun HomeScreen(
 }
 
 @Composable
+private fun HomeGuidePreviewCard(
+    guide: GuideArticle,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLankaPostColors.current
+    BrutalistCard(
+        cornerRadius = 10.dp,
+        shadowOffset = 3.dp,
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val badgeBg = when (guide.category) {
+                    "ALERT" -> colors.primary
+                    "TARIFF" -> colors.secondary
+                    else -> colors.muted
+                }
+                val badgeFg = when (guide.category) {
+                    "ALERT" -> colors.primaryForeground
+                    "TARIFF" -> colors.secondaryForeground
+                    else -> colors.foreground
+                }
+                Text(
+                    text = guide.category,
+                    color = badgeFg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(badgeBg)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                Text(
+                    text = "${guide.date} · ${guide.readingTime} min read",
+                    color = colors.mutedForeground,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                )
+            }
+            Text(
+                text = guide.title,
+                color = colors.foreground,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = guide.excerpt,
+                color = colors.mutedForeground,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun UtilityHeroTile(
     title: String,
     subtitle: String,
@@ -881,24 +1041,34 @@ private fun UtilityHeroTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val perf = LocalPerformanceConfig.current
     val haptic = LocalHapticFeedback.current
-    val yOffset by animateDpAsState(
-        targetValue = if (isPressed) 3.dp else 0.dp,
-        animationSpec = tween(durationMillis = if (isPressed) 55 else 110),
-        label = "util3d",
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (isPressed) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
-        label = "utilIconScale",
-    )
-    val iconRot by animateFloatAsState(
-        targetValue = if (isPressed) iconPressRotation else 0f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
-        label = "utilIconRot",
-    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val yOffsetState: androidx.compose.runtime.State<androidx.compose.ui.unit.Dp>?
+    val iconScaleState: androidx.compose.runtime.State<Float>?
+    val iconRotState: androidx.compose.runtime.State<Float>?
+    if (perf.animatePressSprings) {
+        val isPressed by interactionSource.collectIsPressedAsState()
+        yOffsetState = animateDpAsState(
+            targetValue = if (isPressed) 3.dp else 0.dp,
+            animationSpec = tween(durationMillis = if (isPressed) 55 else 110),
+            label = "util3d",
+        )
+        iconScaleState = animateFloatAsState(
+            targetValue = if (isPressed) 1.12f else 1f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+            label = "utilIconScale",
+        )
+        iconRotState = animateFloatAsState(
+            targetValue = if (isPressed) iconPressRotation else 0f,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
+            label = "utilIconRot",
+        )
+    } else {
+        yOffsetState = null
+        iconScaleState = null
+        iconRotState = null
+    }
 
     val shape = RoundedCornerShape(18.dp)
 
@@ -924,7 +1094,13 @@ private fun UtilityHeroTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationY = yOffset.toPx() }
+                .then(
+                    if (yOffsetState != null) {
+                        Modifier.graphicsLayer { translationY = yOffsetState.value.toPx() }
+                    } else {
+                        Modifier
+                    },
+                )
                 .clip(shape)
                 .background(if (stripeFrame != null) Color.Transparent else faceColor),
         ) {
@@ -938,11 +1114,11 @@ private fun UtilityHeroTile(
                             .clip(RoundedCornerShape(14.dp))
                             .background(faceColor),
                     ) {
-                        UtilityTileInner(title, subtitle, icon, contentColor, iconScale, iconRot, 112.dp)
+                        UtilityTileInner(title, subtitle, icon, contentColor, iconScaleState, iconRotState, 112.dp)
                     }
                 }
             } else {
-                UtilityTileInner(title, subtitle, icon, contentColor, iconScale, iconRot, 120.dp)
+                UtilityTileInner(title, subtitle, icon, contentColor, iconScaleState, iconRotState, 120.dp)
             }
         }
     }
@@ -954,8 +1130,8 @@ private fun UtilityTileInner(
     subtitle: String,
     icon: ImageVector,
     contentColor: Color,
-    iconScale: Float,
-    iconRot: Float,
+    iconScaleState: androidx.compose.runtime.State<Float>?,
+    iconRotState: androidx.compose.runtime.State<Float>?,
     minHeight: androidx.compose.ui.unit.Dp,
 ) {
     Column(
@@ -971,11 +1147,17 @@ private fun UtilityTileInner(
                 .size(42.dp)
                 .clip(CircleShape)
                 .background(contentColor.copy(alpha = 0.15f))
-                .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                    rotationZ = iconRot
-                },
+                .then(
+                    if (iconScaleState != null || iconRotState != null) {
+                        Modifier.graphicsLayer {
+                            scaleX = iconScaleState?.value ?: 1f
+                            scaleY = iconScaleState?.value ?: 1f
+                            rotationZ = iconRotState?.value ?: 0f
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

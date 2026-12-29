@@ -47,6 +47,7 @@ interface HomeSmartSearchComposerProps {
     listId: string;
     highlight: number;
     submitLabel: string;
+    actionSubmitLabel?: string;
     clearLabel: string;
     bezelHint?: string;
     searchFormRef: React.RefObject<HTMLFormElement | null>;
@@ -78,6 +79,7 @@ export default function HomeSmartSearchComposer({
     listId,
     highlight,
     submitLabel,
+    actionSubmitLabel,
     clearLabel,
     bezelHint,
     searchFormRef,
@@ -101,6 +103,7 @@ export default function HomeSmartSearchComposer({
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const lastSyncedQueryRef = useRef<string>(query);
     const feedbackTimerRef = useRef<number | null>(null);
+    const toggleCloseOnClickRef = useRef(false);
 
     // Keep local composer state aligned if parent clears or sets query externally
     useEffect(() => {
@@ -151,8 +154,22 @@ export default function HomeSmartSearchComposer({
         [draftText, committedCodes, officeSuggestions, locale]
     );
 
-    const isExpanded = isActive || draftText.length > 0 || committedCodes.length > 0;
+    const isExpanded = isActive;
     const showCyclingOverlay = !isExpanded && draftText.length === 0 && committedCodes.length === 0;
+
+    const openAndFocusImmediately = useCallback(() => {
+        onEnterTypeMode();
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+    }, [onEnterTypeMode]);
+
+    const closeAndBlur = useCallback(() => {
+        onCollapseTypeMode();
+        textareaRef.current?.blur();
+    }, [onCollapseTypeMode]);
 
     const focusInput = useCallback(() => {
         window.requestAnimationFrame(() => {
@@ -457,13 +474,14 @@ export default function HomeSmartSearchComposer({
                 >
                     <div
                         onClick={() => {
-                            if (document.activeElement !== textareaRef.current) {
-                                textareaRef.current?.focus();
+                            triggerHaptic("light");
+                            if (isExpanded) {
+                                closeAndBlur();
                             } else {
-                                onEnterTypeMode();
+                                openAndFocusImmediately();
                             }
                         }}
-                        className="flex cursor-text items-center justify-between gap-2 px-1"
+                        className="flex cursor-pointer items-center justify-between gap-2 px-1"
                     >
                         <span
                             className={cn(
@@ -502,10 +520,10 @@ export default function HomeSmartSearchComposer({
                 >
                     <div
                         className={cn(
-                            "absolute left-1/2 -translate-x-1/2 h-[176px] sm:h-[208px] w-auto aspect-[6/1] transform-gpu will-change-transform [contain:layout_style_paint] motion-safe:transition-transform motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+                            "absolute left-1/2 -translate-x-1/2 h-[176px] sm:h-[208px] w-auto aspect-[6/1] transform-gpu will-change-transform [contain:layout_style_paint] [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] motion-safe:transition-transform motion-safe:duration-[260ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
                             isExpanded
                                 ? "bottom-0 origin-bottom scale-95 sm:scale-100"
-                                : "top-1/2 -translate-y-1/2 origin-center scale-[0.34] min-[380px]:scale-[0.37] min-[420px]:scale-[0.41] min-[465px]:scale-[0.45] sm:scale-[0.52]"
+                                : "top-1/2 -translate-y-1/2 origin-center scale-[0.34] min-[380px]:scale-[0.37] min-[420px]:scale-[0.41] min-[465px]:scale-[0.45] sm:scale-[0.56] md:scale-[0.58]"
                         )}
                     >
                         <NuwaraEliyaPostOffice />
@@ -518,11 +536,14 @@ export default function HomeSmartSearchComposer({
                     {/* Top / Main Input Surface (constant min-height to eliminate frame-0 jump) */}
                     <div className="flex items-stretch min-h-[52px] sm:min-h-[56px]">
                         <div
-                            onClick={() => {
-                                if (document.activeElement !== textareaRef.current) {
-                                    textareaRef.current?.focus();
+                            onClick={(e) => {
+                                if (e.target === textareaRef.current) return;
+                                if (!isExpanded) {
+                                    openAndFocusImmediately();
+                                } else if (!hasValue && document.activeElement === textareaRef.current) {
+                                    closeAndBlur();
                                 } else {
-                                    onEnterTypeMode();
+                                    openAndFocusImmediately();
                                 }
                             }}
                             className={cn(
@@ -530,23 +551,34 @@ export default function HomeSmartSearchComposer({
                                 isExpanded ? "items-start py-2.5" : "items-center py-2"
                             )}
                         >
-                        {/* Leading Context Icon */}
-                        <span
+                        {/* Leading Context Icon (toggles open/closed) */}
+                        <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                triggerHaptic("light");
+                                if (isExpanded) {
+                                    closeAndBlur();
+                                } else {
+                                    openAndFocusImmediately();
+                                }
+                            }}
+                            aria-label={isExpanded ? "Collapse search bar" : submitLabel}
                             className={cn(
-                                "flex items-center justify-center shrink-0 rounded-full border border-foreground/40 bg-card/95 text-foreground shadow-2xs transition-colors",
+                                "tap flex items-center justify-center shrink-0 rounded-full border border-foreground/40 bg-card/95 text-foreground shadow-2xs transition-colors",
                                 isExpanded
                                     ? "mt-0.5 h-7 w-7"
                                     : "h-6 w-6 sm:h-7 sm:w-7",
                                 prediction.isTrackingMode && "border-primary bg-primary/10 text-primary"
                             )}
-                            aria-hidden="true"
                         >
                             {prediction.isTrackingMode ? (
-                                <PackageSearch className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.4} />
+                                <PackageSearch className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.4} aria-hidden="true" />
                             ) : (
-                                <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.5} />
+                                <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.5} aria-hidden="true" />
                             )}
-                        </span>
+                        </button>
 
                         {/* Flex-Wrap Flow Area: Committed Tracking Chips + Auto-Grow Input + Inline Ghost Overlay */}
                         <div className="relative flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
@@ -598,7 +630,7 @@ export default function HomeSmartSearchComposer({
                                                     ease: [0.16, 1, 0.3, 1],
                                                 }}
                                                 className={cn(
-                                                    "block w-full truncate font-semibold tracking-normal text-foreground drop-shadow-[0_1px_0_hsl(var(--card))]",
+                                                    "inline-block max-w-full truncate rounded-md bg-card/85 dark:bg-card/80 px-2 py-0.5 font-semibold tracking-normal text-foreground",
                                                     locale === "si" || locale === "ta"
                                                         ? "text-[11px] sm:text-[13px] md:text-[14px]"
                                                         : "text-[12px] sm:text-[13.5px] md:text-[14.5px]"
@@ -654,8 +686,18 @@ export default function HomeSmartSearchComposer({
                                                     </span>
                                                 )}
                                             {isExpanded &&
+                                                !prediction.ghostSuffix &&
+                                                prediction.correctionLabel && (
+                                                    <span
+                                                        data-testid="search-ghost-correction"
+                                                        className="ml-1.5 inline-block whitespace-nowrap font-sans text-[13px] sm:text-[14px] font-semibold normal-case tracking-normal text-muted-foreground/75"
+                                                    >
+                                                        → {prediction.correctionLabel}
+                                                    </span>
+                                                )}
+                                            {isExpanded &&
                                                 !prediction.isBulkHint &&
-                                                prediction.ghostSuffix &&
+                                                (prediction.ghostSuffix || prediction.correctionLabel) &&
                                                 prediction.ghostAcceptDraft && (
                                                     <span className="ml-1.5 hidden sm:inline-block rounded border border-border bg-muted/80 px-1 py-px font-mono text-[10px] font-bold uppercase normal-case tracking-normal text-muted-foreground align-middle">
                                                         Tab
@@ -677,6 +719,23 @@ export default function HomeSmartSearchComposer({
                                     onChange={handleTextChange}
                                     onKeyDown={handleKeyDown}
                                     onPaste={handlePasteEvent}
+                                    onPointerDown={() => {
+                                        toggleCloseOnClickRef.current =
+                                            isExpanded &&
+                                            !hasValue &&
+                                            document.activeElement === textareaRef.current;
+                                    }}
+                                    onClick={() => {
+                                        if (toggleCloseOnClickRef.current) {
+                                            toggleCloseOnClickRef.current = false;
+                                            triggerHaptic("light");
+                                            closeAndBlur();
+                                            return;
+                                        }
+                                        if (!isExpanded) {
+                                            onEnterTypeMode();
+                                        }
+                                    }}
                                     onFocus={() => onEnterTypeMode()}
                                     inputMode="search"
                                     enterKeyHint={prediction.trackingCount > 0 ? "go" : "search"}
@@ -749,6 +808,13 @@ export default function HomeSmartSearchComposer({
                             </button>
                             <button
                                 type="submit"
+                                onClick={(e) => {
+                                    if (!hasValue) {
+                                        e.preventDefault();
+                                        triggerHaptic("light");
+                                        openAndFocusImmediately();
+                                    }
+                                }}
                                 className="tap flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors"
                                 aria-label={submitLabel}
                             >
@@ -827,6 +893,15 @@ export default function HomeSmartSearchComposer({
                                         data-testid="search-prediction-chips"
                                         className="flex flex-wrap items-center gap-1.5 border-t border-border/75 bg-muted/20 px-2.5 sm:px-3 py-2"
                                     >
+                                        {prediction.correctionLabel && (
+                                            <span className="font-mono text-[10px] font-bold uppercase tracking-wide text-muted-foreground mr-0.5">
+                                                {locale === "si"
+                                                    ? "සමාන:"
+                                                    : locale === "ta"
+                                                      ? "ஒத்தது:"
+                                                      : "Did you mean:"}
+                                            </span>
+                                        )}
                                         {prediction.chips.map((chip) => (
                                             <button
                                                 key={chip.id}
@@ -846,6 +921,15 @@ export default function HomeSmartSearchComposer({
                                                 {chip.meta && (
                                                     <span className="font-mono text-[10px] font-semibold text-muted-foreground">
                                                         {chip.meta}
+                                                    </span>
+                                                )}
+                                                {chip.isCorrection && !prediction.correctionLabel && (
+                                                    <span className="rounded bg-secondary/45 px-1 py-px font-mono text-[9px] font-bold text-foreground">
+                                                        {locale === "si"
+                                                            ? "සමාන"
+                                                            : locale === "ta"
+                                                              ? "ஒத்தது"
+                                                              : "Similar"}
                                                     </span>
                                                 )}
                                             </button>
@@ -874,7 +958,7 @@ export default function HomeSmartSearchComposer({
                                             onMouseDown={(e) => e.preventDefault()}
                                             onClick={() => void handlePasteButtonClick()}
                                             data-testid="home-search-paste-btn"
-                                            className="tap inline-flex min-h-[38px] items-center gap-1 sm:gap-1.5 rounded-md border-[1.5px] border-foreground bg-card px-2 sm:px-2.5 text-xs font-bold text-foreground hover:bg-secondary/25 transition-colors whitespace-nowrap shrink-0"
+                                            className="tap inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-md border-[1.5px] border-foreground bg-card px-2.5 text-xs font-bold text-foreground hover:bg-secondary/25 transition-colors whitespace-nowrap shrink-0"
                                         >
                                             <ClipboardPaste className="h-3.5 w-3.5 shrink-0" strokeWidth={2.3} />
                                             <span>Paste</span>
@@ -899,7 +983,7 @@ export default function HomeSmartSearchComposer({
                                                 setScannerOpen(true);
                                             }}
                                             data-testid="home-search-scan-btn"
-                                            className="tap inline-flex min-h-[38px] items-center gap-1 sm:gap-1.5 rounded-md border-[1.5px] border-foreground bg-secondary px-2 sm:px-2.5 text-xs font-extrabold text-secondary-foreground hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                                            className="tap inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1 sm:gap-1.5 rounded-md border-[1.5px] border-foreground bg-secondary px-2.5 text-xs font-extrabold text-secondary-foreground hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
                                         >
                                             <Camera className="h-3.5 w-3.5 shrink-0" strokeWidth={2.4} />
                                             <span>Scan</span>
@@ -940,7 +1024,7 @@ export default function HomeSmartSearchComposer({
                                         <button
                                             type="submit"
                                             data-testid="home-search-submit-btn"
-                                            className="tap inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md border-[1.5px] border-foreground bg-primary px-3 sm:px-4 text-xs sm:text-sm font-bold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:bg-primary/90 whitespace-nowrap shrink-0"
+                                            className="tap inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center gap-1.5 rounded-md border-[1.5px] border-foreground bg-primary px-3.5 sm:px-4 text-xs sm:text-sm font-bold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:bg-primary/90 whitespace-nowrap shrink-0"
                                         >
                                             {prediction.trackingCount > 0 ? (
                                                 <>
@@ -957,7 +1041,7 @@ export default function HomeSmartSearchComposer({
                                             ) : (
                                                 <>
                                                     <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" strokeWidth={2.4} />
-                                                    <span>{submitLabel}</span>
+                                                    <span>{actionSubmitLabel ?? submitLabel}</span>
                                                 </>
                                             )}
                                         </button>

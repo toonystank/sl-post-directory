@@ -84,10 +84,38 @@ test("parseSmartSearchIntent detects COD and domestic weight+service queries, an
     assert.equal(codIntent.kind, "cod");
     if (codIntent.kind === "cod") {
         assert.equal(codIntent.codAmountLkr, 5000);
+        assert.equal(codIntent.hasExplicitAmount, true);
         assert.equal(codIntent.weightGrams, 1000);
         assert.equal(codIntent.calculatorHref.query.mode, "cod");
         assert.equal(codIntent.calculatorHref.query.codAmount, "5000");
         assert.equal(codIntent.calculatorHref.query.weight, "1000");
+    }
+
+    // COD amounts > Rs. 100,000 (6 or 7+ digits) must surface the max-limit error instead of reverting to default or clamping
+    const codOverMax7Digits = parseSmartSearchIntent("cod 1kg 1000000", "en");
+    assert.ok(codOverMax7Digits && codOverMax7Digits.kind === "cod");
+    if (codOverMax7Digits.kind === "cod") {
+        assert.equal(codOverMax7Digits.codAmountLkr, 1000000);
+        assert.equal(codOverMax7Digits.hasExplicitAmount, true);
+        assert.ok(codOverMax7Digits.result.error?.includes("100,000"));
+        assert.equal(codOverMax7Digits.calculatorHref.query.codAmount, "100000");
+    }
+
+    const codOverMax6Digits = parseSmartSearchIntent("cod 1kg 150000", "en");
+    assert.ok(codOverMax6Digits && codOverMax6Digits.kind === "cod");
+    if (codOverMax6Digits.kind === "cod") {
+        assert.equal(codOverMax6Digits.codAmountLkr, 150000);
+        assert.ok(codOverMax6Digits.result.error?.includes("100,000"));
+    }
+
+    // Comma-formatted COD amounts and Sub-Post Office warning (> Rs. 25,000)
+    const codCommaMax = parseSmartSearchIntent("cod 1kg 100,000", "en");
+    assert.ok(codCommaMax && codCommaMax.kind === "cod");
+    if (codCommaMax.kind === "cod") {
+        assert.equal(codCommaMax.codAmountLkr, 100000);
+        assert.equal(codCommaMax.result.error, undefined);
+        assert.equal(codCommaMax.result.totalCost, 630);
+        assert.equal(codCommaMax.result.subPostOfficeWarning, true);
     }
 
     const domIntent = parseSmartSearchIntent("500g registered letter", "en");
@@ -105,6 +133,9 @@ test("parseSmartSearchIntent detects COD and domestic weight+service queries, an
     assert.equal(parseSmartSearchIntent("Nuwara Eliya", "en"), null);
     assert.equal(parseSmartSearchIntent("22200", "en"), null);
     assert.equal(parseSmartSearchIntent("Kandy GPO", "en"), null);
+    assert.equal(parseSmartSearchIntent("Slave Island", "en"), null);
+    assert.equal(parseSmartSearchIntent("Chinabay", "en"), null);
+    assert.equal(parseSmartSearchIntent("Velamboda", "en"), null);
 
     // Smart tool keywords ("rates", "postage", "ems", "track", "holidays", "news") resolve to tool intents
     const ratesIntent = parseSmartSearchIntent("postage rates", "en");

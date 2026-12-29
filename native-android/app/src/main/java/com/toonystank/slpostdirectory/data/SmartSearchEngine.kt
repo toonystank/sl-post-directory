@@ -46,6 +46,7 @@ sealed interface NativeSmartIntent {
         val weightGrams: Int,
         val hasExplicitWeight: Boolean,
         val codAmount: Int,
+        val hasExplicitAmount: Boolean = true,
         val quote: CodQuoteResult,
     ) : NativeSmartIntent
 
@@ -103,7 +104,7 @@ object SmartSearchEngine {
         RegexOption.IGNORE_CASE,
     )
     private val COD_WORD = Regex("""\bcod\b""", RegexOption.IGNORE_CASE)
-    private val COD_AMOUNT_REGEX = Regex("""\b(\d{3,6})\b""")
+    private val COD_AMOUNT_REGEX = Regex("""\b(\d{1,3}(?:,\d{3})+|\d{3,})\b""")
     private val SEA_WORD = Regex("""\b(sea|surface|ship)\b""", RegexOption.IGNORE_CASE)
     private val REG_WORD = Regex("""\b(registered|reg)\b""", RegexOption.IGNORE_CASE)
     private val DOMESTIC_KEYWORD = Regex(
@@ -143,6 +144,9 @@ object SmartSearchEngine {
         "cost", "send", "shipping", "mail", "air", "sea", "ems", "parcel", "letter", "packet",
         "item", "weight", "kg", "kgs", "kilo", "kilos", "g", "gm", "gms", "gram", "grams",
         "cod", "rs", "lkr", "usd", "fee", "fees", "tariff", "tariffs", "calculator", "calculate",
+        "island", "islands", "bay", "town", "road", "fort", "garden", "gardens", "estate",
+        "junction", "street", "colony", "north", "south", "east", "west", "new", "old",
+        "city", "bazaar", "market", "hospital", "courts", "station", "camp", "branch", "main", "sub",
     )
 
     private val SHORT_ALIASES = setOf("uk", "usa", "us", "uae", "aus", "nz", "hk", "sg", "ksa")
@@ -251,8 +255,16 @@ object SmartSearchEngine {
 
         for (c in bundle.emsCountries) {
             val cLower = c.name.lowercase()
-            if (lowerFull == cLower || lowerFull.contains(cLower)) {
+            if (lowerFull == cLower) {
                 return CountryMatch(c, c.name, false)
+            }
+            val idx = lowerFull.indexOf(cLower)
+            if (idx != -1) {
+                val before = if (idx > 0) lowerFull[idx - 1] else ' '
+                val after = if (idx + cLower.length < lowerFull.length) lowerFull[idx + cLower.length] else ' '
+                if (!before.isLetter() && !after.isLetter()) {
+                    return CountryMatch(c, c.name, false)
+                }
             }
         }
 
@@ -348,13 +360,16 @@ object SmartSearchEngine {
             lower.contains("பெறும்போது பணம்")
         if (isCod && bundle != null) {
             val w = overrideWeightGrams ?: parsedWeight ?: 250
-            val amtFromText = COD_AMOUNT_REGEX.find(cleaned)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(100, 100_000)
+            val rawAmt = COD_AMOUNT_REGEX.find(cleaned)?.groupValues?.get(1)?.replace(",", "")
+            val amtFromText = rawAmt?.toLongOrNull()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+            val hasExplicitAmount = overrideCodAmount != null || amtFromText != null
             val amount = overrideCodAmount ?: amtFromText ?: 2500
             val quote = ratesEngine.calculateCod(bundle, w, amount)
             return NativeSmartIntent.Cod(
                 weightGrams = w,
                 hasExplicitWeight = hasExplicitWeight,
                 codAmount = amount,
+                hasExplicitAmount = hasExplicitAmount,
                 quote = quote,
             )
         }
@@ -621,7 +636,7 @@ object SmartSearchEngine {
                 val hasAmt = COD_AMOUNT_REGEX.containsMatchIn(cleaned)
                 when {
                     !hasAmt && parsedW == null -> listOf(
-                        SmartPredictChip("c5k", "5000", "LKR", append = true, value = "5000", primary = true),
+                        SmartPredictChip("c5k", "5000", "LKR", append = true, value = "5000"),
                         SmartPredictChip("c25", "2500", "LKR", append = true, value = "2500"),
                         SmartPredictChip("c10k", "10000", "LKR", append = true, value = "10000"),
                         SmartPredictChip("c500g", "500g", append = true, value = "500g"),
@@ -630,13 +645,13 @@ object SmartSearchEngine {
                     !hasAmt -> listOf(
                         SmartPredictChip("ca1", "1500", "LKR", append = true, value = "1500"),
                         SmartPredictChip("ca2", "2500", "LKR", append = true, value = "2500"),
-                        SmartPredictChip("ca5", "5000", "LKR", append = true, value = "5000", primary = true),
+                        SmartPredictChip("ca5", "5000", "LKR", append = true, value = "5000"),
                         SmartPredictChip("ca10", "10000", "LKR", append = true, value = "10000"),
                     )
                     parsedW == null -> listOf(
                         SmartPredictChip("cw250", "250g", append = true, value = "250g"),
                         SmartPredictChip("cw500", "500g", append = true, value = "500g"),
-                        SmartPredictChip("cw1k", "1kg", append = true, value = "1kg", primary = true),
+                        SmartPredictChip("cw1k", "1kg", append = true, value = "1kg"),
                         SmartPredictChip("cw2k", "2kg", append = true, value = "2kg"),
                     )
                     else -> emptyList()

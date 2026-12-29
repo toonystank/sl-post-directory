@@ -863,7 +863,13 @@ export default function SearchBar({
                     </div>
                 )}
 
-                {!routePreviewCard && smartIntent?.kind === "cod" && (
+                {!routePreviewCard && smartIntent?.kind === "cod" && (() => {
+                    const codErr = smartIntent.result.error;
+                    const feeShortfall =
+                        !codErr && smartIntent.codAmountLkr < smartIntent.result.totalCost
+                            ? smartIntent.result.totalCost - smartIntent.codAmountLkr
+                            : 0;
+                    return (
                     <div
                         data-testid="smart-rate-preview-cod"
                         className="bg-[#15803D] px-3 py-2.5 sm:px-3.5 sm:py-3 text-white space-y-2"
@@ -888,14 +894,27 @@ export default function SearchBar({
                                     {tc("total")}
                                 </span>
                                 <span className="block font-mono text-lg sm:text-xl font-black text-white tabular-nums leading-tight mt-0.5">
-                                    {formatCurrencyAmount(
-                                        smartIntent.result.totalCost,
-                                        currency,
-                                        lkrPerUsd
-                                    )}
+                                    {codErr
+                                        ? "—"
+                                        : formatCurrencyAmount(
+                                              smartIntent.result.totalCost,
+                                              currency,
+                                              lkrPerUsd
+                                          )}
                                 </span>
                             </div>
                         </div>
+
+                        {codErr && (
+                            <div
+                                role="alert"
+                                data-testid="smart-cod-error"
+                                className="flex items-center gap-2 rounded-lg bg-secondary px-2.5 py-1.5 text-xs font-extrabold text-secondary-foreground"
+                            >
+                                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                <span>{codErr}</span>
+                            </div>
+                        )}
 
                         {/* Compact 3-item fee pills integrated cleanly inside the green strip */}
                         <div className="grid grid-cols-3 gap-1.5 text-center">
@@ -904,7 +923,9 @@ export default function SearchBar({
                                     {tc("slpCourier")}
                                 </span>
                                 <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums">
-                                    {formatCurrencyAmount(smartIntent.result.courierFee, currency, lkrPerUsd)}
+                                    {smartIntent.result.courierFee > 0
+                                        ? formatCurrencyAmount(smartIntent.result.courierFee, currency, lkrPerUsd)
+                                        : "—"}
                                 </span>
                             </div>
                             <div className="rounded-lg bg-black/15 px-1.5 py-1">
@@ -912,7 +933,9 @@ export default function SearchBar({
                                     {tc("pmtMoFee")}
                                 </span>
                                 <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums">
-                                    {formatCurrencyAmount(smartIntent.result.moneyOrderFee, currency, lkrPerUsd)}
+                                    {codErr
+                                        ? "—"
+                                        : formatCurrencyAmount(smartIntent.result.moneyOrderFee, currency, lkrPerUsd)}
                                 </span>
                             </div>
                             <div className="rounded-lg bg-black/15 px-1.5 py-1">
@@ -920,22 +943,43 @@ export default function SearchBar({
                                     {tc("codService")}
                                 </span>
                                 <span className="block font-mono text-[11.5px] sm:text-xs font-extrabold tabular-nums">
-                                    {formatCurrencyAmount(smartIntent.result.codServiceFee, currency, lkrPerUsd)}
+                                    {codErr
+                                        ? "—"
+                                        : formatCurrencyAmount(smartIntent.result.codServiceFee, currency, lkrPerUsd)}
                                 </span>
                             </div>
                         </div>
 
+                        {!codErr && smartIntent.result.subPostOfficeWarning && (
+                            <p
+                                data-testid="smart-cod-subpo-warning"
+                                className="flex items-start gap-1.5 rounded-lg bg-black/20 px-2.5 py-1.5 text-[11px] font-semibold text-white/95 leading-snug"
+                            >
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-secondary mt-0.5" aria-hidden="true" />
+                                <span>{tc("subPoWarning")}</span>
+                            </p>
+                        )}
+
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/20">
-                            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold text-white">
-                                <span className="text-white/80 font-semibold">{tc("netPayoutShort")}:</span>
-                                <span className="rounded-md bg-white/20 px-2 py-0.5 tabular-nums">
-                                    {formatCurrencyAmount(
-                                        smartIntent.result.netRemittance,
-                                        currency,
-                                        lkrPerUsd
-                                    )}
+                            <div className="min-w-0">
+                                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold text-white">
+                                    <span className="text-white/80 font-semibold">{tc("netPayoutShort")}:</span>
+                                    <span className="rounded-md bg-white/20 px-2 py-0.5 tabular-nums">
+                                        {codErr
+                                            ? "—"
+                                            : formatCurrencyAmount(
+                                                  smartIntent.result.netRemittance,
+                                                  currency,
+                                                  lkrPerUsd
+                                              )}
+                                    </span>
                                 </span>
-                            </span>
+                                {feeShortfall > 0 && (
+                                    <span className="block text-[10.5px] font-bold text-secondary mt-0.5">
+                                        Fees exceed collect by {formatCurrencyAmount(feeShortfall, currency, lkrPerUsd)}
+                                    </span>
+                                )}
+                            </div>
                             <Link
                                 href={smartIntent.calculatorHref}
                                 data-testid="smart-rate-open-calculator"
@@ -948,14 +992,15 @@ export default function SearchBar({
                                 <span>
                                     {t("smartOpenCodCalc", {
                                         weight: formatWeightLabel(smartIntent.weightGrams),
-                                        amount: smartIntent.codAmountLkr.toLocaleString(),
+                                        amount: Math.min(smartIntent.codAmountLkr, 100000).toLocaleString(),
                                     })}
                                 </span>
                                 <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                             </Link>
                         </div>
                     </div>
-                )}
+                    );
+                })()}
 
                 {!routePreviewCard && smartIntent?.kind === "domestic" && (
                     <div
@@ -1126,6 +1171,17 @@ export default function SearchBar({
                     listId={listId}
                     highlight={highlight}
                     submitLabel={t("submit")}
+                    actionSubmitLabel={
+                        !routeIntent && smartIntent && visibleSuggestions.length === 0
+                            ? smartIntent.kind === "cod"
+                                ? "Calculate"
+                                : smartIntent.kind === "international" || smartIntent.kind === "domestic"
+                                  ? "Rates"
+                                  : smartIntent.kind === "tool"
+                                    ? "Open"
+                                    : t("submit")
+                            : t("submit")
+                    }
                     clearLabel={t("clear")}
                     bezelHint={t("smartBezelHint")}
                     searchFormRef={searchFormRef}
@@ -1341,7 +1397,14 @@ export default function SearchBar({
                                                     <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
                                                 )}
                                                 <span className="min-w-0 flex-1">
-                                                    <span className="block truncate font-medium">{s.queryValue}</span>
+                                                    <span className="flex items-center gap-1.5 min-w-0">
+                                                        <span className="truncate font-medium">{s.queryValue}</span>
+                                                        {s.isCorrection && (
+                                                            <span className="shrink-0 rounded bg-secondary/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-foreground">
+                                                                {t("similarMatchBadge")}
+                                                            </span>
+                                                        )}
+                                                    </span>
                                                     {s.division && searchMode === "name" && (
                                                         <span className="block text-xs text-muted-foreground truncate">
                                                             {s.division}
