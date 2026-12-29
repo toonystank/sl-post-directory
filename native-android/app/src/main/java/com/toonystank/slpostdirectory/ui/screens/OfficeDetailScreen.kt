@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Hub
@@ -87,11 +89,15 @@ import kotlinx.coroutines.delay
 fun OfficeDetailScreen(
     office: PostOfficeRecord,
     officeRepo: OfficeRepository,
+    isBookmarked: Boolean = false,
+    onToggleBookmark: (() -> Unit)? = null,
     onOpenOffice: (PostOfficeRecord) -> Unit,
     onOpenDivision: (String) -> Unit,
 ) {
     OfficeDetailContent(
         office = office,
+        isBookmarked = isBookmarked,
+        onToggleBookmark = onToggleBookmark,
         onOpenOfficeSlug = { slug -> officeRepo.getBySlug(slug)?.let(onOpenOffice) },
         onOpenDivision = onOpenDivision,
     )
@@ -101,6 +107,8 @@ fun OfficeDetailScreen(
 @Composable
 internal fun OfficeDetailContent(
     office: PostOfficeRecord,
+    isBookmarked: Boolean = false,
+    onToggleBookmark: (() -> Unit)? = null,
     onOpenOfficeSlug: (String) -> Unit,
     onOpenDivision: (String) -> Unit,
     overrideStatus: Pair<String, String>? = null,
@@ -212,7 +220,44 @@ internal fun OfficeDetailContent(
                                     lineHeight = 30.sp,
                                 )
 
-                                StatusPillBadge(status = activeStatus, label = statusLabel)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    StatusPillBadge(status = activeStatus, label = statusLabel)
+                                    if (onToggleBookmark != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(if (isBookmarked) colors.primary.copy(alpha = 0.14f) else colors.card)
+                                                .border(
+                                                    1.dp,
+                                                    if (isBookmarked) colors.primary else colors.border,
+                                                    CircleShape,
+                                                )
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onToggleBookmark()
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                                contentDescription = null,
+                                                tint = if (isBookmarked) colors.primary else colors.foreground,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = if (isBookmarked) "Saved" else "Save",
+                                                color = if (isBookmarked) colors.primary else colors.foreground,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             Spacer(Modifier.width(12.dp))

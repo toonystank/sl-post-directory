@@ -52,6 +52,7 @@ interface NativeOffice {
     is24Hour: boolean;
     latitude: number | null;
     longitude: number | null;
+    coordPrecision: string;
     controllingSlug: string;
     controllingName: string;
     controllingCode: string;
@@ -63,10 +64,11 @@ const rootDir = process.cwd();
 const assetsDir = path.join(rootDir, "native-android", "app", "src", "main", "assets");
 fs.mkdirSync(assetsDir, { recursive: true });
 
-// 1. Export all 4,036 Sri Lanka Post offices
-const rawOfficesJson = JSON.parse(
-    fs.readFileSync(path.join(rootDir, "post-office-enriched-2026-11-26.json"), "utf8")
-);
+// 1. Export all 4,036 Sri Lanka Post offices (prefer freshly geocoded offices-enriched.json)
+const enrichedSourcePath = fs.existsSync(path.join(rootDir, "src", "data", "offices-enriched.json"))
+    ? path.join(rootDir, "src", "data", "offices-enriched.json")
+    : path.join(rootDir, "post-office-enriched-2026-11-26.json");
+const rawOfficesJson = JSON.parse(fs.readFileSync(enrichedSourcePath, "utf8"));
 const rawOffices: RawOffice[] = Array.isArray(rawOfficesJson)
     ? rawOfficesJson
     : rawOfficesJson.offices || Object.values(rawOfficesJson);
@@ -121,6 +123,10 @@ const nativeOffices: NativeOffice[] = rawOffices
             is24Hour: getField(o, "Is24Hour") === "true",
             latitude: typeof o.latitude === "number" ? o.latitude : null,
             longitude: typeof o.longitude === "number" ? o.longitude : null,
+            coordPrecision:
+                typeof (o as RawOffice & { coordPrecision?: string | null }).coordPrecision === "string"
+                    ? (o as RawOffice & { coordPrecision?: string | null }).coordPrecision || ""
+                    : "",
             controllingSlug: ctrl?.slug || "",
             controllingName: ctrl?.name?.trim() || "",
             controllingCode: ctrl ? normalizePostalCode(ctrl.postalCode) : "",
@@ -136,6 +142,15 @@ fs.writeFileSync(
     "utf8"
 );
 console.log(`Exported ${nativeOffices.length} offices to offices.json`);
+
+// 1b. Copy compact all-Sri Lanka 66,533 villages/places dataset (.json.gz) into Android assets
+const placesGzSource = path.join(rootDir, "src", "data", "places-compact.json.gz");
+if (fs.existsSync(placesGzSource)) {
+    const destPlacesGz = path.join(assetsDir, "places_compact.json.gz");
+    fs.copyFileSync(placesGzSource, destPlacesGz);
+    const sizeMb = (fs.statSync(destPlacesGz).size / (1024 * 1024)).toFixed(2);
+    console.log(`Copied places_compact.json.gz (${sizeMb} MB) into Android assets`);
+}
 
 // 2. Export exact 2026 postage tariff configuration
 const ratesPayload = {

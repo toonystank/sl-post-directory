@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.toonystank.slpostdirectory.data.AuthSessionState
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 
@@ -62,10 +65,12 @@ fun MobileTopAppBar(
     isSubPage: Boolean,
     subPageTitle: String = "",
     currency: String,
+    authSession: AuthSessionState = AuthSessionState(),
     onBack: () -> Unit,
     onLogoClick: () -> Unit,
     onToggleCurrency: () -> Unit,
     onCycleLocale: () -> Unit,
+    onOpenAccountOrLogin: () -> Unit = {},
     onOpenMore: () -> Unit,
 ) {
     val colors = LocalLankaPostColors.current
@@ -183,6 +188,42 @@ fun MobileTopAppBar(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
+            }
+
+            // Account / Avatar Button
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (authSession.isLoggedIn) colors.primary else colors.card)
+                    .border(
+                        BorderStroke(
+                            if (authSession.isStaff) 1.8.dp else 1.dp,
+                            if (authSession.isStaff) Color(0xFFF5B700) else colors.border,
+                        ),
+                        CircleShape,
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenAccountOrLogin()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (authSession.isLoggedIn) {
+                    Text(
+                        text = authSession.user?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.PersonOutline,
+                        contentDescription = "Sign In",
+                        tint = colors.foreground,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
 
             // More Sheet Button

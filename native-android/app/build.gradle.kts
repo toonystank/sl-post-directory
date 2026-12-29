@@ -8,7 +8,7 @@ plugins {
 val defaultApiBaseUrl = (project.findProperty("LANKA_POST_API_BASE_URL") as String?)
     ?.trim()
     ?.trimEnd('/')
-    ?: "https://lankapost.netlify.app"
+    ?: "http://115.246.227.178:25576"
 
 android {
     namespace = "com.toonystank.slpostdirectory"
@@ -18,8 +18,8 @@ android {
         applicationId = "com.toonystank.slpostdirectory"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0.0-native"
+        versionCode = 3
+        versionName = "3.0.0-native"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$defaultApiBaseUrl\"")

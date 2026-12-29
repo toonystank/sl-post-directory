@@ -1,11 +1,19 @@
 package com.toonystank.slpostdirectory.ui.screens
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +50,8 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.HighlightOff
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -75,13 +85,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.HolidaysEngine
+import com.toonystank.slpostdirectory.data.NearbyOfficeHit
 import com.toonystank.slpostdirectory.data.OfficeRepository
 import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
+import com.toonystank.slpostdirectory.data.PlaceRecord
+import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
+import com.toonystank.slpostdirectory.ui.components.PostalStripeBar
 import com.toonystank.slpostdirectory.ui.components.StatusDotBadge
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
 
 private val ALPHABET = ('A'..'Z').map { it.toString() }
 private val NON_PHONE_REGEX = Regex("[^0-9+]")
@@ -90,7 +107,9 @@ private val NON_PHONE_REGEX = Regex("[^0-9+]")
 @Composable
 fun BrowseScreen(
     officeRepo: OfficeRepository,
+    placeRepo: PlaceRepository? = null,
     officesLoaded: Boolean,
+    placesLoaded: Boolean = false,
     initialQuery: String,
     initialDivision: String?,
     initialOnly24Hour: Boolean = false,
@@ -100,6 +119,7 @@ fun BrowseScreen(
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var query by remember { mutableStateOf(initialQuery) }
     var searchMode by remember { mutableStateOf("name") } // "name" | "division"
@@ -110,6 +130,52 @@ fun BrowseScreen(
     var only24Hour by remember { mutableStateOf(initialOnly24Hour) }
     var pageLimit by remember { mutableIntStateOf(60) }
     var showFiltersSheet by remember { mutableStateOf(false) }
+
+    // 66,533 Villages & Offline GPS Near Me state
+    var matchedPlaces by remember { mutableStateOf<List<PlaceRecord>>(emptyList()) }
+    var selectedPlaceIndex by remember { mutableIntStateOf(0) }
+    var nearMeActive by remember { mutableStateOf(false) }
+    var nearMeHits by remember { mutableStateOf<List<NearbyOfficeHit>>(emptyList()) }
+
+    @SuppressLint("MissingPermission")
+    fun triggerNearMeGps() {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        var best: Location? = null
+        if (lm != null) {
+            for (p in providers) {
+                val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+                if (best == null || loc.accuracy < best.accuracy) best = loc
+            }
+        }
+        if (best == null) {
+            Toast.makeText(context, "Enable GPS / Location to find nearest post offices", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val lat = best.latitude
+        val lon = best.longitude
+        scope.launch {
+            val hits = placeRepo?.findNearestOffices(lat, lon, officeRepo.getCachedOfficesSync(), limit = 10)
+                ?: emptyList()
+            nearMeHits = hits
+            nearMeActive = hits.isNotEmpty()
+            if (hits.isEmpty()) {
+                Toast.makeText(context, "No geocoded Sri Lanka post offices found near GPS fix", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val nearMePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        ) {
+            triggerNearMeGps()
+        } else {
+            Toast.makeText(context, "Location permission needed for Near Me", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LaunchedEffect(initialQuery, initialDivision, initialOnly24Hour) {
         if (initialQuery.isNotBlank() || initialDivision != null || initialOnly24Hour) {
@@ -158,6 +224,14 @@ fun BrowseScreen(
         results = searchRes.offices
         totalCount = searchRes.total
         searchSuggestions = searchRes.suggestions
+        if (placeRepo != null && placesLoaded && query.trim().length >= 2) {
+            val foundPlaces = placeRepo.searchPlaces(query.trim(), officeRepo, limit = 6)
+            matchedPlaces = foundPlaces
+            selectedPlaceIndex = 0
+        } else {
+            matchedPlaces = emptyList()
+            selectedPlaceIndex = 0
+        }
         hasSearched = true
         isSearching = false
     }
@@ -237,6 +311,36 @@ fun BrowseScreen(
                             modifier = Modifier.size(16.dp).clickable { query = "" },
                         )
                     }
+                }
+
+                // Near Me (GPS) button
+                Row(
+                    modifier = Modifier
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (nearMeActive) colors.secondary else colors.card)
+                        .border(1.5.dp, colors.frame, RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (nearMeActive) {
+                                nearMeActive = false
+                                nearMeHits = emptyList()
+                            } else {
+                                val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                if (hasFine || hasCoarse) triggerNearMeGps()
+                                else nearMePermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            }
+                        }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MyLocation,
+                        contentDescription = "Near Me GPS",
+                        tint = if (nearMeActive) colors.secondaryForeground else colors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
 
                 // Filters trigger
@@ -435,6 +539,254 @@ fun BrowseScreen(
         if (!officesLoaded || !hasSearched) {
             Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text("Searching directory...", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+        } else if (nearMeActive && nearMeHits.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.secondary.copy(alpha = 0.25f))
+                            .border(1.dp, colors.frame.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.MyLocation, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                            Text("Nearest Post Offices to You (Offline GPS)", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        }
+                        Text(
+                            "Clear",
+                            color = colors.primary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.clickable { nearMeActive = false; nearMeHits = emptyList() },
+                        )
+                    }
+                }
+                items(nearMeHits, key = { it.office.slug }) { hit ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                            .clickable { onOpenOffice(hit.office) }
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(hit.office.name, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+                            Text(
+                                "${hit.office.type} · ${hit.office.division} · ${hit.distanceKm} km away",
+                                color = colors.mutedForeground,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (hit.office.postalCode.isNotBlank()) {
+                            Text(
+                                hit.office.postalCode,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.muted)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (results.isEmpty() && matchedPlaces.isNotEmpty() && !isSearching) {
+            val activePlace = matchedPlaces.getOrElse(selectedPlaceIndex) { matchedPlaces.first() }
+            val (primaryNearest, effectiveCode, viaName) = activePlace.resolveEffectivePrimary()
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Concept A: Unified Stamp Spotlight Village Card
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.card)
+                            .border(2.dp, colors.frame, RoundedCornerShape(16.dp)),
+                    ) {
+                        PostalStripeBar(type = "airmail", height = 6.dp)
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.secondary)
+                                        .border(1.dp, colors.frame, CircleShape)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Outlined.LocationOn, null, tint = colors.secondaryForeground, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        activePlace.placeType.replace("_", " "),
+                                        color = colors.secondaryForeground,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                                Text(
+                                    "${activePlace.dsDivision} · ${activePlace.district}",
+                                    color = colors.mutedForeground,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(activePlace.name, fontSize = 21.sp, fontWeight = FontWeight.Black)
+                            val trilingual = listOf(activePlace.nameSi, activePlace.nameTa).filter { it.isNotBlank() }.joinToString(" · ")
+                            if (trilingual.isNotBlank()) {
+                                Text(trilingual, color = colors.mutedForeground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                "No direct post office in ${activePlace.name} — Showing nearest Sri Lanka Post offices",
+                                color = colors.mutedForeground,
+                                fontSize = 12.sp,
+                            )
+
+                            if (primaryNearest != null && primaryNearest.office != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.secondary.copy(alpha = 0.22f))
+                                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                        .clickable { onOpenOffice(primaryNearest.office) }
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (viaName != null) "NEAREST · VIA ${viaName.uppercase()}" else "NEAREST DELIVERY POSTAL CODE",
+                                            color = colors.statusOpen,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        Text(primaryNearest.office.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                        Text("${primaryNearest.distanceKm} km away", color = colors.mutedForeground, fontSize = 11.5.sp)
+                                    }
+                                    if (effectiveCode.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(colors.card)
+                                                .border(1.5.dp, colors.frame, RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText("Postal Code", effectiveCode))
+                                                    Toast.makeText(context, "Copied $effectiveCode", Toast.LENGTH_SHORT).show()
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(effectiveCode, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                                            Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (matchedPlaces.size > 1) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    matchedPlaces.forEachIndexed { idx, alt ->
+                                        if (idx != selectedPlaceIndex) {
+                                            Text(
+                                                text = "${alt.name} (${alt.district} · ${alt.dsDivision})",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.muted)
+                                                    .clickable { selectedPlaceIndex = idx }
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                items(activePlace.nearestOffices.mapNotNull { n -> n.office?.let { n to it } }, key = { it.second.slug }) { (hit, office) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                            .clickable { onOpenOffice(office) }
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (hit.isNearest) {
+                                    Text(
+                                        "NEAREST",
+                                        color = Color.White,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.primary)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Text("${hit.distanceKm} km away", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            }
+                            Text(office.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(top = 3.dp))
+                            Text(
+                                listOfNotNull(
+                                    office.type,
+                                    office.division.takeIf { it.isNotBlank() },
+                                    if (office.controllingName.isNotBlank()) "via ${office.controllingName} ${office.controllingCode}" else null,
+                                ).joinToString(" · "),
+                                color = colors.mutedForeground,
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        val displayCode = office.postalCode.ifBlank { office.controllingCode }
+                        if (displayCode.isNotBlank()) {
+                            Text(
+                                displayCode,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.muted)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
             }
         } else if (results.isEmpty() && !isSearching) {
             Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {

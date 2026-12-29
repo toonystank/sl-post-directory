@@ -34,6 +34,7 @@ data class PostOfficeRecord(
     val is24Hour: Boolean = false,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val coordPrecision: String = "",
     val controllingSlug: String = "",
     val controllingName: String = "",
     val controllingCode: String = "",

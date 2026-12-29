@@ -1,6 +1,7 @@
 package com.toonystank.slpostdirectory
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -25,44 +26,54 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
-import com.toonystank.slpostdirectory.ui.theme.rememberPerformanceConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import com.toonystank.slpostdirectory.data.AdminApiClient
 import com.toonystank.slpostdirectory.data.AppPreferences
+import com.toonystank.slpostdirectory.data.AuthSessionState
+import com.toonystank.slpostdirectory.data.AuthSessionStore
 import com.toonystank.slpostdirectory.data.GuideArticle
 import com.toonystank.slpostdirectory.data.NewsRepository
 import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesAssetBundle
 import com.toonystank.slpostdirectory.data.RatesEngine
 import com.toonystank.slpostdirectory.data.TrackingApiClient
 import com.toonystank.slpostdirectory.data.TrackingHistoryEntry
+import com.toonystank.slpostdirectory.data.UserBookmarkDto
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.i18n.stringsForLocale
 import com.toonystank.slpostdirectory.ui.components.AppTab
 import com.toonystank.slpostdirectory.ui.components.MobileBottomTabBar
 import com.toonystank.slpostdirectory.ui.components.MobileTopAppBar
 import com.toonystank.slpostdirectory.ui.components.MoreBottomSheet
+import com.toonystank.slpostdirectory.ui.screens.AdminDashboardScreen
 import com.toonystank.slpostdirectory.ui.screens.BrowseScreen
 import com.toonystank.slpostdirectory.ui.screens.CalculatorScreen
 import com.toonystank.slpostdirectory.ui.screens.GuideDetailScreen
 import com.toonystank.slpostdirectory.ui.screens.HomeScreen
+import com.toonystank.slpostdirectory.ui.screens.LoginScreen
 import com.toonystank.slpostdirectory.ui.screens.NewsScreen
 import com.toonystank.slpostdirectory.ui.screens.OfficeDetailScreen
+import com.toonystank.slpostdirectory.ui.screens.ProfileScreen
 import com.toonystank.slpostdirectory.ui.screens.ScannerScreen
 import com.toonystank.slpostdirectory.ui.screens.TrackScreen
 import com.toonystank.slpostdirectory.ui.theme.LankaPostTheme
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
+import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
+import com.toonystank.slpostdirectory.ui.theme.rememberPerformanceConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,9 +81,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val prefs = AppPreferences(applicationContext)
+        val authStore = AuthSessionStore(applicationContext)
         val officeRepo = OfficeRepository(applicationContext)
+        val placeRepo = PlaceRepository(applicationContext)
         val ratesEngine = RatesEngine(applicationContext)
         val trackingApi = TrackingApiClient { prefs.getApiBaseUrl() }
+        val adminApi = AdminApiClient(
+            getBaseUrl = { prefs.getApiBaseUrl() },
+            getToken = { authStore.getBearerToken() },
+        )
         val newsRepo = NewsRepository(applicationContext) { prefs.getApiBaseUrl() }
 
         enableEdgeToEdge()
@@ -80,9 +97,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             LankaPostRootApp(
                 prefs = prefs,
+                authStore = authStore,
                 officeRepo = officeRepo,
+                placeRepo = placeRepo,
                 ratesEngine = ratesEngine,
                 trackingApi = trackingApi,
+                adminApi = adminApi,
                 newsRepo = newsRepo,
                 onThemeChanged = { dark ->
                     enableEdgeToEdge(
@@ -105,22 +125,33 @@ class MainActivity : ComponentActivity() {
 
 private val TERMINAL_TRACK_STATUSES = setOf("delivered", "settled", "returned", "not_found", "error")
 
+private enum class OverlayPage { NONE, LOGIN, PROFILE, ADMIN }
+
 @Composable
 private fun LankaPostRootApp(
     prefs: AppPreferences,
+    authStore: AuthSessionStore,
     officeRepo: OfficeRepository,
+    placeRepo: PlaceRepository,
     ratesEngine: RatesEngine,
     trackingApi: TrackingApiClient,
+    adminApi: AdminApiClient,
     newsRepo: NewsRepository,
     onThemeChanged: (Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var themeMode by remember { mutableStateOf(prefs.getThemeMode()) }
     var locale by remember { mutableStateOf(prefs.getLocale()) }
     var currency by remember { mutableStateOf(prefs.getCurrency()) }
     var lkrPerUsd by remember { mutableDoubleStateOf(prefs.getLkrPerUsd()) }
     var apiBaseUrl by remember { mutableStateOf(prefs.getApiBaseUrl()) }
+
+    // Authenticated Account & Bookmarks state
+    var authSession by remember { mutableStateOf(authStore.loadSession()) }
+    var userBookmarks by remember { mutableStateOf(authStore.loadCachedBookmarks()) }
+    var overlayPage by remember { mutableStateOf(OverlayPage.NONE) }
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var officeStack by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
@@ -140,7 +171,9 @@ private fun LankaPostRootApp(
 
     // Offline + Online Data States
     var officesLoaded by remember { mutableStateOf(false) }
-    var totalOffices by remember { mutableStateOf(4036) }
+    var placesLoaded by remember { mutableStateOf(false) }
+    var totalOffices by remember { mutableIntStateOf(4036) }
+    var totalPlaces by remember { mutableIntStateOf(66533) }
     var divisions by remember { mutableStateOf<List<String>>(emptyList()) }
     var ratesBundle by remember { mutableStateOf<RatesAssetBundle?>(null) }
     var guides by remember { mutableStateOf<List<GuideArticle>>(emptyList()) }
@@ -158,7 +191,7 @@ private fun LankaPostRootApp(
         onThemeChanged(effectiveDark)
     }
 
-    // Load lightweight assets & prefs history off the main thread; yield briefly before parsing 2.57MB offices.json
+    // Load offline datasets & refresh authenticated profile/bookmarks cleanly off main thread
     LaunchedEffect(Unit) {
         launch(Dispatchers.IO) {
             val savedTrack = prefs.getTrackingHistory()
@@ -183,10 +216,30 @@ private fun LankaPostRootApp(
             officesLoaded = true
         }
         launch {
+            delay(450)
+            val pCount = placeRepo.ensureLoaded()
+            if (pCount > 0) {
+                totalPlaces = pCount
+                placesLoaded = true
+            }
+        }
+        launch {
             delay(350)
             trackingApi.fetchExchangeRate()?.let { rate ->
                 lkrPerUsd = rate
                 prefs.setLkrPerUsd(rate)
+            }
+        }
+        if (authSession.isLoggedIn) {
+            launch {
+                adminApi.getProfile().onSuccess { res ->
+                    authSession = authSession.copy(user = res.profile)
+                    authStore.updateCachedUser(res.profile)
+                }
+                adminApi.getBookmarks().onSuccess { list ->
+                    userBookmarks = list
+                    authStore.saveCachedBookmarks(list)
+                }
             }
         }
     }
@@ -199,18 +252,22 @@ private fun LankaPostRootApp(
         trackingHistory.any { !TERMINAL_TRACK_STATUSES.contains(it.statusCategory) }
     }
 
-    val isSubPage = officeStack.isNotEmpty() || activeGuide != null
+    val isSubPage = overlayPage != OverlayPage.NONE || officeStack.isNotEmpty() || activeGuide != null
     val subPageTitle = when {
+        overlayPage == OverlayPage.LOGIN -> "Sign In"
+        overlayPage == OverlayPage.PROFILE -> "My Profile & Saved"
+        overlayPage == OverlayPage.ADMIN -> "Admin Control Desk"
         officeStack.isNotEmpty() -> officeStack.last().name
         activeGuide != null -> "Postal Dispatch"
         else -> ""
     }
 
-    // Native Android Back gesture handling
     BackHandler(enabled = scannerOpen || moreSheetOpen || isSubPage || currentTab != AppTab.HOME) {
         when {
             scannerOpen -> scannerOpen = false
             moreSheetOpen -> moreSheetOpen = false
+            overlayPage == OverlayPage.ADMIN -> overlayPage = OverlayPage.PROFILE
+            overlayPage != OverlayPage.NONE -> overlayPage = OverlayPage.NONE
             officeStack.isNotEmpty() -> officeStack = officeStack.dropLast(1)
             activeGuide != null -> activeGuide = null
             currentTab != AppTab.HOME -> currentTab = AppTab.HOME
@@ -238,11 +295,17 @@ private fun LankaPostRootApp(
                         isSubPage = isSubPage,
                         subPageTitle = subPageTitle,
                         currency = currency,
+                        authSession = authSession,
                         onBack = {
-                            if (officeStack.isNotEmpty()) officeStack = officeStack.dropLast(1)
-                            else if (activeGuide != null) activeGuide = null
+                            when {
+                                overlayPage == OverlayPage.ADMIN -> overlayPage = OverlayPage.PROFILE
+                                overlayPage != OverlayPage.NONE -> overlayPage = OverlayPage.NONE
+                                officeStack.isNotEmpty() -> officeStack = officeStack.dropLast(1)
+                                activeGuide != null -> activeGuide = null
+                            }
                         },
                         onLogoClick = {
+                            overlayPage = OverlayPage.NONE
                             officeStack = emptyList()
                             activeGuide = null
                             currentTab = AppTab.HOME
@@ -259,10 +322,16 @@ private fun LankaPostRootApp(
                             }
                             prefs.setLocale(locale)
                         },
+                        onOpenAccountOrLogin = {
+                            overlayPage = if (authSession.isLoggedIn) OverlayPage.PROFILE else OverlayPage.LOGIN
+                        },
                         onOpenMore = { moreSheetOpen = true },
                     )
 
                     val routeKey = when {
+                        overlayPage == OverlayPage.LOGIN -> "overlay:login"
+                        overlayPage == OverlayPage.PROFILE -> "overlay:profile"
+                        overlayPage == OverlayPage.ADMIN -> "overlay:admin"
                         officeStack.isNotEmpty() -> "office:${officeStack.last().slug}"
                         activeGuide != null -> "guide:${activeGuide!!.slug}"
                         else -> "tab:${currentTab.name}"
@@ -272,10 +341,106 @@ private fun LankaPostRootApp(
                     val renderRoute: @Composable (String) -> Unit = { targetRoute ->
                         saveableStateHolder.SaveableStateProvider(targetRoute) {
                             when {
-                                targetRoute.startsWith("office:") && officeStack.isNotEmpty() -> {
-                                    OfficeDetailScreen(
-                                        office = officeStack.last(),
+                                targetRoute == "overlay:login" -> {
+                                    LoginScreen(
+                                        apiClient = adminApi,
+                                        apiBaseUrl = apiBaseUrl,
+                                        onLoginSuccess = { newSession ->
+                                            authSession = newSession
+                                            authStore.saveSession(newSession)
+                                            overlayPage = if (newSession.isStaff) OverlayPage.ADMIN else OverlayPage.PROFILE
+                                            scope.launch {
+                                                adminApi.getBookmarks().onSuccess { list ->
+                                                    userBookmarks = list
+                                                    authStore.saveCachedBookmarks(list)
+                                                }
+                                            }
+                                        },
+                                        onBack = { overlayPage = OverlayPage.NONE },
+                                    )
+                                }
+                                targetRoute == "overlay:profile" -> {
+                                    ProfileScreen(
+                                        session = authSession,
+                                        apiClient = adminApi,
                                         officeRepo = officeRepo,
+                                        cachedBookmarks = userBookmarks,
+                                        onProfileUpdated = { updated ->
+                                            authSession = authSession.copy(user = updated)
+                                            authStore.updateCachedUser(updated)
+                                        },
+                                        onBookmarksSynced = { list ->
+                                            userBookmarks = list
+                                            authStore.saveCachedBookmarks(list)
+                                        },
+                                        onOpenAdminDesk = { overlayPage = OverlayPage.ADMIN },
+                                        onOpenOffice = { office ->
+                                            overlayPage = OverlayPage.NONE
+                                            officeStack = listOf(office)
+                                        },
+                                        onOpenPlaceSearch = { placeName ->
+                                            overlayPage = OverlayPage.NONE
+                                            officeStack = emptyList()
+                                            pendingBrowseQuery = placeName
+                                            currentTab = AppTab.BROWSE
+                                        },
+                                        onSignedOut = {
+                                            authStore.clearSession()
+                                            authSession = AuthSessionState()
+                                            userBookmarks = emptyList()
+                                            overlayPage = OverlayPage.NONE
+                                        },
+                                    )
+                                }
+                                targetRoute == "overlay:admin" -> {
+                                    AdminDashboardScreen(
+                                        session = authSession,
+                                        apiClient = adminApi,
+                                    )
+                                }
+                                targetRoute.startsWith("office:") && officeStack.isNotEmpty() -> {
+                                    val activeOffice = officeStack.last()
+                                    val isBookmarked = userBookmarks.any {
+                                        it.targetType == "OFFICE" && it.targetSlug == activeOffice.slug
+                                    }
+                                    OfficeDetailScreen(
+                                        office = activeOffice,
+                                        officeRepo = officeRepo,
+                                        isBookmarked = isBookmarked,
+                                        onToggleBookmark = {
+                                            if (!authSession.isLoggedIn) {
+                                                overlayPage = OverlayPage.LOGIN
+                                                return@OfficeDetailScreen
+                                            }
+                                            scope.launch {
+                                                if (isBookmarked) {
+                                                    val next = userBookmarks.filterNot {
+                                                        it.targetType == "OFFICE" && it.targetSlug == activeOffice.slug
+                                                    }
+                                                    userBookmarks = next
+                                                    authStore.saveCachedBookmarks(next)
+                                                    adminApi.deleteBookmark("OFFICE", activeOffice.slug)
+                                                    Toast.makeText(context, "Removed from saved", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    adminApi.saveBookmark(
+                                                        targetType = "OFFICE",
+                                                        targetSlug = activeOffice.slug,
+                                                        label = activeOffice.name,
+                                                        subtitle = activeOffice.division.ifBlank { activeOffice.type },
+                                                        postalCode = activeOffice.postalCode.ifBlank { activeOffice.controllingCode },
+                                                    ).onSuccess { saved ->
+                                                        val next = listOf(saved) + userBookmarks.filterNot {
+                                                            it.targetType == "OFFICE" && it.targetSlug == activeOffice.slug
+                                                        }
+                                                        userBookmarks = next
+                                                        authStore.saveCachedBookmarks(next)
+                                                        Toast.makeText(context, "Saved ${activeOffice.name}", Toast.LENGTH_SHORT).show()
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        },
                                         onOpenOffice = { next -> officeStack = officeStack + next },
                                         onOpenDivision = { div ->
                                             officeStack = emptyList()
@@ -349,7 +514,9 @@ private fun LankaPostRootApp(
                                 targetRoute == "tab:${AppTab.BROWSE.name}" -> {
                                     BrowseScreen(
                                         officeRepo = officeRepo,
+                                        placeRepo = placeRepo,
                                         officesLoaded = officesLoaded,
+                                        placesLoaded = placesLoaded,
                                         initialQuery = pendingBrowseQuery,
                                         initialDivision = pendingBrowseDivision,
                                         initialOnly24Hour = pendingBrowse24h,
@@ -431,26 +598,42 @@ private fun LankaPostRootApp(
                         }
                     }
 
-                    MobileBottomTabBar(
-                        currentTab = currentTab,
-                        hasActiveParcel = hasActiveParcel,
-                        onSelectTab = { tab ->
-                            officeStack = emptyList()
-                            activeGuide = null
-                            currentTab = tab
-                        },
-                    )
+                    if (overlayPage == OverlayPage.NONE) {
+                        MobileBottomTabBar(
+                            currentTab = currentTab,
+                            hasActiveParcel = hasActiveParcel,
+                            onSelectTab = { tab ->
+                                officeStack = emptyList()
+                                activeGuide = null
+                                currentTab = tab
+                            },
+                        )
+                    }
                 }
 
                 if (moreSheetOpen) {
                     MoreBottomSheet(
                         totalOffices = totalOffices,
+                        totalPlaces = totalPlaces,
+                        authSession = authSession,
                         locale = locale,
                         themeMode = themeMode,
                         currency = currency,
                         lkrPerUsd = lkrPerUsd,
                         apiBaseUrl = apiBaseUrl,
                         defaultApiBaseUrl = prefs.getDefaultApiBaseUrl(),
+                        onOpenLogin = { overlayPage = OverlayPage.LOGIN },
+                        onOpenProfile = { overlayPage = OverlayPage.PROFILE },
+                        onOpenAdmin = { overlayPage = OverlayPage.ADMIN },
+                        onSignOut = {
+                            scope.launch {
+                                adminApi.logout()
+                                authStore.clearSession()
+                                authSession = AuthSessionState()
+                                userBookmarks = emptyList()
+                                overlayPage = OverlayPage.NONE
+                            }
+                        },
                         onSetLocale = {
                             locale = it
                             prefs.setLocale(it)
@@ -484,6 +667,7 @@ private fun LankaPostRootApp(
                     ScannerScreen(
                         onBarcodesConfirmed = { codes ->
                             scannerOpen = false
+                            overlayPage = OverlayPage.NONE
                             officeStack = emptyList()
                             activeGuide = null
                             pendingTrackQuery = codes.joinToString(" ")
