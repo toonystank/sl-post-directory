@@ -29,7 +29,7 @@ function revalidateBlogRoutes(slug?: string) {
 }
 
 export async function GET(req: NextRequest) {
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"], req);
     if (!auth.ok) {
         return auth.response;
     }
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: csrf.error }, { status: 403 });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"], req);
     if (!auth.ok) {
         return auth.response;
     }

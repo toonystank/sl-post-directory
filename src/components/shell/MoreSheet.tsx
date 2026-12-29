@@ -355,15 +355,18 @@ export default function MoreSheet({ open, onOpenChange }: MoreSheetProps) {
                         </Link>
                         {session ? (
                             <>
-                                <Link href="/dashboard/profile" onClick={close} className="tap flex items-center gap-3 px-3.5 py-3 hover:bg-muted/60">
+                                <Link href="/account" onClick={close} className="tap flex items-center gap-3 px-3.5 py-3 hover:bg-muted/60">
                                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
                                         {user?.name?.charAt(0)?.toUpperCase() || <User className="h-4 w-4" />}
                                     </span>
-                                    <span className="font-semibold">{user?.name}</span>
+                                    <div className="min-w-0">
+                                        <p className="font-semibold leading-tight truncate">{user?.name}</p>
+                                        <p className="text-[11px] text-muted-foreground">Profile, Saved &amp; Devices</p>
+                                    </div>
                                 </Link>
                                 {isAdmin && (
                                     <Link href="/dashboard" onClick={close} className="tap flex items-center gap-3 px-3.5 py-3 font-medium hover:bg-muted/60">
-                                        <LayoutDashboard className="h-5 w-5 text-muted-foreground" /> {tNav("dashboard")}
+                                        <LayoutDashboard className="h-5 w-5 text-primary" /> {tNav("dashboard")}
                                     </Link>
                                 )}
                                 <Row onClick={() => signOut({ callbackUrl: "/" })} className="rounded-none px-3.5 text-primary">

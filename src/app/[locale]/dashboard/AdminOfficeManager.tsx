@@ -58,13 +58,19 @@ export default function AdminOfficeManager({
 }) {
     const searchParams = useSearchParams();
     const initialQuery = searchParams.get("q") || "";
+    const rawFilter = searchParams.get("filter") || "all";
+    const initialFilter: OfficeFilter = (
+        ["all", "approx_gps", "missing_gps", "missing_hours", "has_services"] as const
+    ).includes(rawFilter as OfficeFilter)
+        ? (rawFilter as OfficeFilter)
+        : "all";
 
     const [offices, setOffices] = useState<Office[]>([]);
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [searchQuery, setSearchQuery] = useState(initialQuery);
-    const [activeFilter, setActiveFilter] = useState<OfficeFilter>("all");
+    const [activeFilter, setActiveFilter] = useState<OfficeFilter>(initialFilter);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 

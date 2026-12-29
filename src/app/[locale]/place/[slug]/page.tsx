@@ -22,6 +22,7 @@ import {
 import { Link } from "@/navigation";
 import { CopyButton } from "@/components/CopyButton";
 import { BackButton } from "@/components/BackButton";
+import SaveBookmarkButton from "@/components/profile/SaveBookmarkButton";
 import PostOfficeCard from "@/components/directory/PostOfficeCard";
 import type { PostOffice } from "@/components/directory/types";
 
@@ -239,20 +240,30 @@ export default async function PlaceDetailPage({
                         </nav>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 mb-2">
-                        <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-foreground bg-secondary px-2.5 py-0.5 font-mono text-[11px] font-extrabold uppercase text-secondary-foreground">
-                            <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            <span>{typeLabel}</span>
-                        </span>
-                        <span className="font-mono text-xs font-semibold text-muted-foreground">
-                            {place.dsDivision !== place.name ? `${place.dsDivision} · ` : ""}
-                            {place.district} District · {place.province} Province
-                        </span>
-                        {place.gnCode && (
-                            <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-bold text-muted-foreground">
-                                GN {place.gnCode}
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-foreground bg-secondary px-2.5 py-0.5 font-mono text-[11px] font-extrabold uppercase text-secondary-foreground">
+                                <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span>{typeLabel}</span>
                             </span>
-                        )}
+                            <span className="font-mono text-xs font-semibold text-muted-foreground">
+                                {place.dsDivision !== place.name ? `${place.dsDivision} · ` : ""}
+                                {place.district} District · {place.province} Province
+                            </span>
+                            {place.gnCode && (
+                                <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px] font-bold text-muted-foreground">
+                                    GN {place.gnCode}
+                                </span>
+                            )}
+                        </div>
+                        <SaveBookmarkButton
+                            targetType="PLACE"
+                            targetSlug={place.slug}
+                            label={place.name}
+                            subtitle={`${place.dsDivision} · ${place.district}`}
+                            postalCode={recommendedCode || null}
+                            compact
+                        />
                     </div>
 
                     <h1 className="display text-3xl sm:text-4xl md:text-5xl text-foreground break-words">

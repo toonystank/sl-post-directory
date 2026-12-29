@@ -49,6 +49,7 @@ import RmscHubLabel from "@/components/office/RmscHubLabel";
 import ReviewSection from "@/components/ReviewSection";
 import { PhotoUploadClient } from "./PhotoUploadClient";
 import OfficeActions from "./OfficeActions";
+import SaveBookmarkButton from "@/components/profile/SaveBookmarkButton";
 
 export const revalidate = 2592000; // Cache the post office page for 30 days
 export const dynamicParams = true;
@@ -635,8 +636,20 @@ export default async function OfficeDetails({
                 dangerouslySetInnerHTML={{ __html: safeJsonLd(seoContent.faqJsonLd) }}
             />
 
-            <div className="hidden md:block mb-4">
-                <BackButton />
+            <div className="mb-4 flex items-center justify-between gap-2">
+                <div className="hidden md:block">
+                    <BackButton />
+                </div>
+                <div className="ml-auto">
+                    <SaveBookmarkButton
+                        targetType="OFFICE"
+                        targetSlug={office.slug}
+                        label={office.name}
+                        subtitle={division ? `${type} · ${division}` : type}
+                        postalCode={normalizedCode || null}
+                        compact
+                    />
+                </div>
             </div>
 
             {/* Stamp-edged Hero Panel */}

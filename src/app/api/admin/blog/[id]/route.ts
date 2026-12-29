@@ -27,8 +27,8 @@ function revalidateBlogRoutes(slug?: string) {
     }
 }
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"]);
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"], req);
     if (!auth.ok) {
         return auth.response;
     }
@@ -52,7 +52,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         return NextResponse.json({ error: csrf.error }, { status: 403 });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"], req);
     if (!auth.ok) {
         return auth.response;
     }
@@ -177,7 +177,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         return NextResponse.json({ error: csrf.error }, { status: 403 });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"], req);
     if (!auth.ok) {
         return auth.response;
     }

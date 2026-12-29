@@ -25,7 +25,7 @@ function revalidateOfficeDirectory(slug?: string) {
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const { id } = await params;
-        const auth = await requireRole(["ADMIN", "SUPER_ADMIN", "MODERATOR"]);
+        const auth = await requireRole(["ADMIN", "SUPER_ADMIN", "MODERATOR"], req);
         if (!auth.ok) {
             return auth.response;
         }
@@ -58,7 +58,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
 
         const { id } = await params;
-        const auth = await requireRole(["ADMIN", "SUPER_ADMIN"]);
+        const auth = await requireRole(["ADMIN", "SUPER_ADMIN"], req);
         if (!auth.ok) {
             return auth.response;
         }
@@ -209,7 +209,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         }
 
         const { id } = await params;
-        const auth = await requireRole(["ADMIN", "SUPER_ADMIN"]);
+        const auth = await requireRole(["ADMIN", "SUPER_ADMIN"], req);
         if (!auth.ok) {
             return auth.response;
         }

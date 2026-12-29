@@ -12,7 +12,7 @@ import { ensureLocalOfficeIndex } from "@/lib/office-index-client";
 import { triggerHaptic } from "@/lib/haptics";
 import MoreSheet from "./MoreSheet";
 
-const HIDDEN_ON = ["/login", "/register", "/dashboard"];
+const HIDDEN_ON = ["/login", "/register", "/forgot-password", "/reset-password", "/dashboard"];
 const TRACKING_HISTORY_KEY = "lpd_tracking_history_v1";
 const TERMINAL_TRACK_STATUSES = new Set([
     "delivered",

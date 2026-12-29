@@ -5,8 +5,8 @@ import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { invalidatePublicConfigCache } from "@/lib/server-caches";
 
 // GET: Super admin only — public pages use `/api/public/config`
-export async function GET() {
-    const auth = await requireRole(["SUPER_ADMIN"]);
+export async function GET(req: Request) {
+    const auth = await requireRole(["SUPER_ADMIN"], req);
     if (!auth.ok) {
         return auth.response;
     }
@@ -51,7 +51,7 @@ export async function PUT(req: Request) {
         return NextResponse.json({ error: csrf.error }, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN"]);
+    const auth = await requireRole(["SUPER_ADMIN"], req);
     if (!auth.ok) {
         return auth.response;
     }

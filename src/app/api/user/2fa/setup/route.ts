@@ -1,5 +1,3 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/options";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { generateSecret, generateURI } from "otplib";
@@ -7,6 +5,7 @@ import qrcode from "qrcode";
 import { checkRateLimit, rateLimiters, rateLimitHeaders } from "@/lib/rate-limiter";
 import { verifySameOrigin } from "@/lib/csrf";
 import { encryptTotpSecret, generateRecoveryCodes } from "@/lib/two-factor-crypto";
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 
 export async function POST(req: Request) {
     try {
@@ -23,13 +22,13 @@ export async function POST(req: Request) {
             );
         }
 
-        const session = await getServerSession(authOptions);
-        if (!session?.user?.email) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+        const auth = await requireRole(ALL_AUTH_ROLES, req);
+        if (!auth.ok) {
+            return auth.response;
         }
 
         const user = await prisma.user.findUnique({
-            where: { email: session.user.email },
+            where: { id: auth.user.id },
         });
 
         if (!user) {
@@ -45,7 +44,7 @@ export async function POST(req: Request) {
         const encryptedSecret = encryptTotpSecret(secret);
         const otpauth = generateURI({
             issuer: "SL Post Directory",
-            label: session.user.email,
+            label: user.email,
             secret,
         });
         const qrCodeUrl = await qrcode.toDataURL(otpauth);

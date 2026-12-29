@@ -6,8 +6,8 @@ import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { invalidatePublicConfigCache } from "@/lib/server-caches";
 import { siteVariableSchema } from "@/lib/validations";
 
-export async function GET() {
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"]);
+export async function GET(req: NextRequest) {
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"], req);
     if (!auth.ok) {
         return auth.response;
     }
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: csrf.error }, { status: 403 });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"], req);
     if (!auth.ok) {
         return auth.response;
     }
@@ -73,7 +73,7 @@ export async function DELETE(req: NextRequest) {
         return NextResponse.json({ error: csrf.error }, { status: 403 });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"], req);
     if (!auth.ok) {
         return auth.response;
     }

@@ -5,7 +5,19 @@ import { Link, usePathname, useRouter } from "@/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { useTranslations } from "next-intl";
 import { ThemeToggle } from "./theme-toggle";
-import { ArrowLeft, Download, LogOut, MapPin, SlidersHorizontal, User } from "lucide-react";
+import {
+    ArrowLeft,
+    Bookmark,
+    ChevronDown,
+    Download,
+    FileText,
+    LayoutDashboard,
+    LogOut,
+    MapPin,
+    ShieldCheck,
+    SlidersHorizontal,
+    User,
+} from "lucide-react";
 import { m } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
@@ -41,6 +53,26 @@ export default function Navbar() {
     const [scrolled, setScrolled] = React.useState(false);
     const [hasMounted, setHasMounted] = React.useState(false);
     const [stationSheetOpen, setStationSheetOpen] = React.useState(false);
+    const [accountMenuOpen, setAccountMenuOpen] = React.useState(false);
+    const accountMenuRef = React.useRef<HTMLDivElement>(null);
+
+    React.useEffect(() => {
+        if (!accountMenuOpen) return;
+        const onClickOutside = (e: MouseEvent) => {
+            if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+                setAccountMenuOpen(false);
+            }
+        };
+        const onEsc = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setAccountMenuOpen(false);
+        };
+        document.addEventListener("mousedown", onClickOutside);
+        document.addEventListener("keydown", onEsc);
+        return () => {
+            document.removeEventListener("mousedown", onClickOutside);
+            document.removeEventListener("keydown", onEsc);
+        };
+    }, [accountMenuOpen]);
 
     const activeStation = stationHydrated ? station : null;
     const mobileStationLabel = activeStation
@@ -71,11 +103,16 @@ export default function Navbar() {
         isOfflineFallbackPage ||
         (!hasMounted && typeof document !== "undefined" && Boolean(document.getElementById("slpost-offline-fallback")));
 
-    if (!isOfflineFallback && ["/login", "/register", "/dashboard"].some((p) => pathname.startsWith(p))) {
+    if (
+        !isOfflineFallback &&
+        ["/login", "/register", "/forgot-password", "/reset-password", "/dashboard"].some((p) =>
+            pathname.startsWith(p)
+        )
+    ) {
         return null;
     }
 
-    const user = session?.user as { name?: string | null; role?: string } | undefined;
+    const user = session?.user as { name?: string | null; email?: string | null; role?: string } | undefined;
     const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN" || user?.role === "MODERATOR";
 
     const isHome = !isOfflineFallback && pathname === "/";
@@ -96,6 +133,7 @@ export default function Navbar() {
         : pathname.startsWith("/login") ? t("login")
         : pathname.startsWith("/register") ? tApp("titleRegister")
         : pathname.startsWith("/privacy") ? tApp("titlePrivacy")
+        : pathname.startsWith("/account") ? "My Account"
         : pathname.startsWith("/dashboard") ? t("dashboard")
         : "";
 
@@ -201,6 +239,17 @@ export default function Navbar() {
                         >
                             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
+                        {session && (
+                            <Link
+                                href="/account"
+                                aria-label="My Account"
+                                className="tap inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-extrabold text-primary-foreground shadow-sm"
+                            >
+                                {user?.name?.charAt(0)?.toUpperCase() || (
+                                    <User className="h-3.5 w-3.5" aria-hidden="true" />
+                                )}
+                            </Link>
+                        )}
                     </div>
                 </div>
 
@@ -289,22 +338,95 @@ export default function Navbar() {
                         <LanguageSwitcher />
                         <ThemeToggle />
                         {session ? (
-                            <div className="flex items-center gap-1">
-                                <Link href="/dashboard/profile" className="flex items-center gap-2 rounded-full p-1 pr-3 text-sm hover:bg-muted">
+                            <div className="relative" ref={accountMenuRef}>
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountMenuOpen((o) => !o)}
+                                    aria-expanded={accountMenuOpen}
+                                    aria-haspopup="menu"
+                                    className="inline-flex items-center gap-2 rounded-full border border-border bg-card p-1 pr-2.5 text-sm hover:bg-muted transition-colors shadow-xs"
+                                >
                                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
                                         {user?.name?.charAt(0)?.toUpperCase() || <User className="h-3.5 w-3.5" />}
                                     </span>
-                                    <span className="hidden lg:inline font-semibold">{user?.name}</span>
-                                </Link>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="rounded-full text-muted-foreground hover:text-primary"
-                                    onClick={() => signOut({ callbackUrl: "/" })}
-                                    aria-label={t("logout")}
-                                >
-                                    <LogOut className="h-4 w-4" />
-                                </Button>
+                                    <span className="hidden lg:inline font-semibold max-w-[110px] truncate">
+                                        {user?.name}
+                                    </span>
+                                    <ChevronDown
+                                        className={cn(
+                                            "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                                            accountMenuOpen && "rotate-180"
+                                        )}
+                                    />
+                                </button>
+
+                                {accountMenuOpen && (
+                                    <div
+                                        role="menu"
+                                        className="absolute right-0 mt-2 w-64 rounded-2xl border border-border bg-card shadow-xl overflow-hidden z-50"
+                                    >
+                                        <div className="bg-[#1E1915] text-[#FBF7EF] px-4 py-3 border-b border-border/50">
+                                            <p className="text-sm font-bold truncate">{user?.name}</p>
+                                            <p className="text-[11px] text-[#CFC4B4] truncate">
+                                                {user?.email}
+                                            </p>
+                                            <span className="mt-1.5 inline-flex rounded-full bg-white/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#F5B700]">
+                                                {(user?.role || "CONTRIBUTOR").replace("_", " ")}
+                                            </span>
+                                        </div>
+
+                                        <div className="p-1.5 space-y-0.5">
+                                            <Link
+                                                href="/account"
+                                                onClick={() => setAccountMenuOpen(false)}
+                                                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-muted transition-colors"
+                                            >
+                                                <Bookmark className="h-4 w-4 text-primary" />
+                                                <span>My Profile &amp; Saved</span>
+                                            </Link>
+                                            <Link
+                                                href="/account?tab=contributions"
+                                                onClick={() => setAccountMenuOpen(false)}
+                                                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-muted transition-colors"
+                                            >
+                                                <FileText className="h-4 w-4 text-muted-foreground" />
+                                                <span>My Contributions</span>
+                                            </Link>
+                                            <Link
+                                                href="/account?tab=security"
+                                                onClick={() => setAccountMenuOpen(false)}
+                                                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-muted transition-colors"
+                                            >
+                                                <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                                                <span>Security &amp; Active Devices</span>
+                                            </Link>
+                                            {isAdmin && (
+                                                <Link
+                                                    href="/dashboard"
+                                                    onClick={() => setAccountMenuOpen(false)}
+                                                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-primary bg-primary/8 hover:bg-primary/14 transition-colors"
+                                                >
+                                                    <LayoutDashboard className="h-4 w-4" />
+                                                    <span>Admin Control Desk</span>
+                                                </Link>
+                                            )}
+                                        </div>
+
+                                        <div className="border-t border-border p-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setAccountMenuOpen(false);
+                                                    void signOut({ callbackUrl: "/" });
+                                                }}
+                                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors"
+                                            >
+                                                <LogOut className="h-4 w-4" />
+                                                <span>{t("logout")}</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <Button asChild size="sm" className="rounded-full px-4">

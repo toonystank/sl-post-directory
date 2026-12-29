@@ -11,7 +11,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         }
 
         // Ensure only Super Admins can reset 2FA
-        const auth = await requireRole(["SUPER_ADMIN"]);
+        const auth = await requireRole(["SUPER_ADMIN"], req);
         if (!auth.ok) {
             return auth.response;
         }

@@ -1,5 +1,3 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/options";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { verifySync } from "otplib";
@@ -7,6 +5,7 @@ import { checkRateLimit, rateLimiters, rateLimitHeaders } from "@/lib/rate-limit
 import { verifySameOrigin } from "@/lib/csrf";
 import { decryptTotpSecret } from "@/lib/two-factor-crypto";
 import { totpTokenSchema } from "@/lib/validations";
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 
 export async function POST(req: Request) {
     try {
@@ -24,9 +23,9 @@ export async function POST(req: Request) {
             );
         }
 
-        const session = await getServerSession(authOptions);
-        if (!session?.user?.email) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+        const auth = await requireRole(ALL_AUTH_ROLES, req);
+        if (!auth.ok) {
+            return auth.response;
         }
 
         const body = (await req.json()) as { token?: unknown };
@@ -40,7 +39,7 @@ export async function POST(req: Request) {
 
         // Read the secret from the database — NEVER accept it from the client
         const user = await prisma.user.findUnique({
-            where: { email: session.user.email }
+            where: { id: auth.user.id }
         });
 
         if (!user || !user.twoFactorSecret) {

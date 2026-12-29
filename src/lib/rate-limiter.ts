@@ -127,6 +127,14 @@ export const rateLimiters = {
     register: createLimiter({ prefix: "rl:register", limit: 5, windowMs: 60 * 60_000, windowLabel: "1 h" }),
     /** Email verification: 15 attempts per hour per IP (decoupled from registration) */
     verifyEmail: createLimiter({ prefix: "rl:verify-email", limit: 15, windowMs: 60 * 60_000, windowLabel: "1 h" }),
+    /** Resend verification email: 5 attempts per hour per IP */
+    resendVerification: createLimiter({ prefix: "rl:resend-verify", limit: 5, windowMs: 60 * 60_000, windowLabel: "1 h" }),
+    /** Forgot password: 5 attempts per hour per IP */
+    forgotPassword: createLimiter({ prefix: "rl:forgot-pw", limit: 5, windowMs: 60 * 60_000, windowLabel: "1 h" }),
+    /** Forgot password per email: 3 attempts per hour per email */
+    forgotPasswordAccount: createLimiter({ prefix: "rl:forgot-pw:acct", limit: 3, windowMs: 60 * 60_000, windowLabel: "1 h" }),
+    /** Reset password submit: 10 attempts per 15 min per IP */
+    resetPassword: createLimiter({ prefix: "rl:reset-pw", limit: 10, windowMs: 15 * 60_000, windowLabel: "15 m" }),
     /** Suggestions: 15 per hour per IP */
     suggest: createLimiter({ prefix: "rl:suggest", limit: 15, windowMs: 60 * 60_000, windowLabel: "1 h" }),
     /** Password change: 5 attempts per 15 minutes per IP */

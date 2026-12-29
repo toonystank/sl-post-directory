@@ -26,7 +26,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: csrf.error }, { status: 403 });
         }
 
-        const auth = await requireRole(["ADMIN", "SUPER_ADMIN", "MODERATOR"]);
+        const auth = await requireRole(["ADMIN", "SUPER_ADMIN", "MODERATOR"], req);
         if (!auth.ok) {
             return auth.response;
         }
@@ -41,7 +41,8 @@ export async function POST(req: Request) {
             );
         }
 
-        const { requestId, action } = parsedBody.data;
+        const { requestId, action, moderatorNote } = parsedBody.data;
+        const cleanNote = moderatorNote?.trim() || null;
 
         const editRequest = await prisma.editRequest.findUnique({
             where: { id: requestId },
@@ -79,7 +80,7 @@ export async function POST(req: Request) {
             const transition = await prisma.$transaction(async (tx) => {
                 const updated = await tx.editRequest.updateMany({
                     where: { id: requestId, status: { in: ["PENDING", "MORE_INFO"] } },
-                    data: { status: "REJECTED" },
+                    data: { status: "REJECTED", ...(cleanNote ? { moderatorNote: cleanNote } : {}) },
                 });
                 if (updated.count !== 1) return false;
 
@@ -87,7 +88,12 @@ export async function POST(req: Request) {
                     data: {
                         userId: user.id,
                         action: "REJECTED_EDIT",
-                        details: JSON.stringify({ requestId, type: editRequest.type, postOfficeName: officeName }),
+                        details: JSON.stringify({
+                            requestId,
+                            type: editRequest.type,
+                            postOfficeName: officeName,
+                            ...(cleanNote ? { note: cleanNote } : {}),
+                        }),
                     },
                 });
                 return true;
@@ -110,7 +116,7 @@ export async function POST(req: Request) {
             const transition = await prisma.$transaction(async (tx) => {
                 const updated = await tx.editRequest.updateMany({
                     where: { id: requestId, status: { in: ["PENDING", "MORE_INFO"] } },
-                    data: { status: "MORE_INFO" },
+                    data: { status: "MORE_INFO", ...(cleanNote ? { moderatorNote: cleanNote } : {}) },
                 });
                 if (updated.count !== 1) return false;
 
@@ -118,7 +124,12 @@ export async function POST(req: Request) {
                     data: {
                         userId: user.id,
                         action: "REQUESTED_MORE_INFO",
-                        details: JSON.stringify({ requestId, type: editRequest.type, postOfficeName: officeName }),
+                        details: JSON.stringify({
+                            requestId,
+                            type: editRequest.type,
+                            postOfficeName: officeName,
+                            ...(cleanNote ? { note: cleanNote } : {}),
+                        }),
                     },
                 });
                 return true;
@@ -143,7 +154,7 @@ export async function POST(req: Request) {
             const approved = await prisma.$transaction(async (tx) => {
                 const claimed = await tx.editRequest.updateMany({
                     where: { id: requestId, status: { in: ["PENDING", "MORE_INFO"] } },
-                    data: { status: "APPROVED" },
+                    data: { status: "APPROVED", ...(cleanNote ? { moderatorNote: cleanNote } : {}) },
                 });
                 if (claimed.count !== 1) return false;
 

@@ -18,7 +18,7 @@ export async function PUT(req: Request) {
             );
         }
 
-        const auth = await requireRole(ALL_ROLES);
+        const auth = await requireRole(ALL_ROLES, req);
         if (!auth.ok) {
             return auth.response;
         }

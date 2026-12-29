@@ -11,7 +11,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         }
 
         const { id } = await params;
-        const auth = await requireRole(["SUPER_ADMIN"]);
+        const auth = await requireRole(["SUPER_ADMIN"], req);
         if (!auth.ok) {
             return auth.response;
         }

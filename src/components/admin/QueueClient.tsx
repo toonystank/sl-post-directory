@@ -36,51 +36,55 @@ export default function QueueClient({
     return (
         <div className="space-y-5">
             <header>
-                <p className="label-mono">Moderation Queue</p>
-                <h1 className="display text-3xl sm:text-4xl mt-1">Triage & Submissions</h1>
-                <p className="text-sm text-muted-foreground mt-1">
-                    Review suggested office edits, uploaded community photos, and public reviews.
+                <span className="inline-flex items-center rounded-full border border-primary/25 bg-primary/8 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
+                    Moderation Studio
+                </span>
+                <h1 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight mt-2">
+                    Triage &amp; Submissions
+                </h1>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                    Inspect visual Before/After diffs, leave moderator feedback, and approve community media &amp; reviews.
                 </p>
             </header>
 
-            <div className="grid grid-cols-3 gap-2 rounded-md border-2 border-foreground bg-card p-1.5">
+            <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border bg-muted/50 p-1.5">
                 <button
                     type="button"
                     onClick={() => setActiveTab("edits")}
                     className={cn(
-                        "tap min-h-[44px] rounded-sm px-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5",
+                        "min-h-[42px] rounded-xl px-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all",
                         activeTab === "edits"
-                            ? "bg-primary text-primary-foreground shadow-[2px_2px_0_0_hsl(var(--foreground))]"
+                            ? "bg-card text-foreground shadow-sm border border-border"
                             : "text-muted-foreground hover:text-foreground"
                     )}
                 >
-                    <Edit3 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <Edit3 className={cn("h-4 w-4 shrink-0", activeTab === "edits" && "text-primary")} />
                     <span>Edits ({editsCount})</span>
                 </button>
                 <button
                     type="button"
                     onClick={() => setActiveTab("photos")}
                     className={cn(
-                        "tap min-h-[44px] rounded-sm px-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5",
+                        "min-h-[42px] rounded-xl px-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all",
                         activeTab === "photos"
-                            ? "bg-primary text-primary-foreground shadow-[2px_2px_0_0_hsl(var(--foreground))]"
+                            ? "bg-card text-foreground shadow-sm border border-border"
                             : "text-muted-foreground hover:text-foreground"
                     )}
                 >
-                    <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <Camera className={cn("h-4 w-4 shrink-0", activeTab === "photos" && "text-primary")} />
                     <span>Photos ({pendingPhotosCount})</span>
                 </button>
                 <button
                     type="button"
                     onClick={() => setActiveTab("reviews")}
                     className={cn(
-                        "tap min-h-[44px] rounded-sm px-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5",
+                        "min-h-[42px] rounded-xl px-2 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all",
                         activeTab === "reviews"
-                            ? "bg-primary text-primary-foreground shadow-[2px_2px_0_0_hsl(var(--foreground))]"
+                            ? "bg-card text-foreground shadow-sm border border-border"
                             : "text-muted-foreground hover:text-foreground"
                     )}
                 >
-                    <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <MessageSquare className={cn("h-4 w-4 shrink-0", activeTab === "reviews" && "text-primary")} />
                     <span>Reviews ({reviewsCount})</span>
                 </button>
             </div>

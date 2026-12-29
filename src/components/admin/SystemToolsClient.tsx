@@ -36,10 +36,14 @@ export default function SystemToolsClient() {
     return (
         <div className="space-y-5 max-w-3xl">
             <header>
-                <p className="label-mono">Super Admin System</p>
-                <h1 className="display text-3xl sm:text-4xl mt-1">System, Ads &amp; Backups</h1>
-                <p className="text-sm text-muted-foreground mt-1">
-                    Control sitewide ad display, download full JSON backups, and sync markdown archives.
+                <span className="inline-flex items-center rounded-full border border-primary/25 bg-primary/8 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
+                    Super Admin · System
+                </span>
+                <h1 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight mt-2">
+                    System, Feature Flags &amp; Backups
+                </h1>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                    Control sitewide monetization &amp; beta rollouts, download full JSON backups, and sync archives.
                 </p>
             </header>
 
@@ -47,36 +51,40 @@ export default function SystemToolsClient() {
 
             <MailRoutingBetaToggle />
 
-            <section className="rounded-md border-2 border-foreground bg-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[3px_3px_0_0_hsl(var(--foreground))]">
+            <section className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
                 <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-foreground bg-secondary/40 text-foreground">
-                        <Database className="w-5 h-5" aria-hidden="true" />
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F5B700]/20 text-[#7A5400] dark:text-[#F5B700]">
+                        <Database className="w-5 h-5" />
                     </span>
                     <div>
-                        <h2 className="font-heading text-base font-extrabold">Database JSON Snapshot</h2>
+                        <h2 className="font-heading text-base font-extrabold">
+                            Database JSON Snapshot
+                        </h2>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                            Download all post offices and dynamic custom fields as a portable JSON backup.
+                            Download all 4,049 post offices and custom fields as a portable JSON backup.
                         </p>
                     </div>
                 </div>
-                <Button asChild className="h-11 font-bold shrink-0 gap-2">
+                <Button asChild className="h-10 rounded-xl font-bold shrink-0 gap-2">
                     <a href="/api/admin/backup" download>
-                        <Download className="w-4 h-4" aria-hidden="true" />
+                        <Download className="w-4 h-4" />
                         <span>Download Backup</span>
                     </a>
                 </Button>
             </section>
 
-            <section className="rounded-md border-2 border-foreground bg-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[3px_3px_0_0_hsl(var(--foreground))]">
+            <section className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
                 <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-muted text-foreground">
-                        <FileUp className="w-5 h-5" aria-hidden="true" />
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                        <FileUp className="w-5 h-5" />
                     </span>
                     <div>
-                        <h2 className="font-heading text-base font-extrabold">Import Local Markdown Posts</h2>
+                        <h2 className="font-heading text-base font-extrabold">
+                            Import Local Markdown Posts
+                        </h2>
                         <p className="text-xs text-muted-foreground mt-0.5">
                             One-time import of legacy markdown files from{" "}
-                            <code className="font-mono">src/content/blog</code> into the database.
+                            <code className="font-mono">src/content/blog</code> into PostgreSQL.
                         </p>
                     </div>
                 </div>
@@ -85,9 +93,13 @@ export default function SystemToolsClient() {
                     variant="outline"
                     disabled={migrating}
                     onClick={() => setConfirmMigrate(true)}
-                    className="h-11 border-2 border-foreground font-bold shrink-0 gap-2"
+                    className="h-10 rounded-xl font-bold shrink-0 gap-2"
                 >
-                    {migrating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileUp className="w-4 h-4" aria-hidden="true" />}
+                    {migrating ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                        <FileUp className="w-4 h-4" />
+                    )}
                     <span>Run Import</span>
                 </Button>
             </section>

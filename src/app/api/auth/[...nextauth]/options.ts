@@ -12,6 +12,7 @@ import {
     isEncryptedTotpSecret,
     matchRecoveryCode,
 } from "@/lib/two-factor-crypto";
+import { createUserSession, isWebSessionActive, parseDeviceName } from "@/lib/mobile-auth";
 
 // Constant dummy bcrypt hash so unknown-email login attempts perform the same CPU work
 const DUMMY_BCRYPT_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
@@ -22,6 +23,7 @@ interface AuthenticatedUser {
     email: string;
     role: string;
     pwv: string;
+    sid?: string;
     mailRoutingBetaEnabled: boolean;
 }
 
@@ -34,7 +36,7 @@ export const authOptions: AuthOptions = {
                 password: { label: "Password", type: "password" },
                 token: { label: "2FA Token", type: "text" },
             },
-            async authorize(credentials): Promise<AuthenticatedUser | null> {
+            async authorize(credentials, req): Promise<AuthenticatedUser | null> {
                 if (!credentials?.email || !credentials?.password) return null;
 
                 const normalizedEmail = credentials.email.trim().toLowerCase();
@@ -59,9 +61,14 @@ export const authOptions: AuthOptions = {
                     throw new Error("Invalid email or password");
                 }
 
+                // Enforce account suspension only after verifying password
+                if (user.status === "SUSPENDED") {
+                    throw new Error("This account has been suspended. Please contact an administrator.");
+                }
+
                 // Check email verification ONLY after verifying password
                 if (user.role === "CONTRIBUTOR" && !user.emailVerified) {
-                    throw new Error("Please verify your email address to log in. Check your inbox.");
+                    throw new Error("EMAIL_NOT_VERIFIED");
                 }
 
                 if (user.twoFactorEnabled) {
@@ -114,12 +121,35 @@ export const authOptions: AuthOptions = {
                     }
                 }
 
+                // Record revocable WEB session so users can view & remotely sign out devices
+                let webSessionId: string | undefined;
+                try {
+                    const reqHeaders = req?.headers as Record<string, string | string[] | undefined> | undefined;
+                    const rawUa = reqHeaders?.["user-agent"];
+                    const ua = Array.isArray(rawUa) ? rawUa[0] : rawUa;
+                    const rawForwarded = reqHeaders?.["x-real-ip"] || reqHeaders?.["x-forwarded-for"];
+                    const ip = Array.isArray(rawForwarded)
+                        ? rawForwarded[0]?.split(",")[0]?.trim()
+                        : rawForwarded?.split(",")[0]?.trim();
+
+                    const createdSession = await createUserSession({
+                        userId: user.id,
+                        platform: "WEB",
+                        deviceName: parseDeviceName(ua, "WEB"),
+                        ipAddress: ip || null,
+                    });
+                    webSessionId = createdSession.sessionId;
+                } catch {
+                    // Best-effort if UserSession table is unavailable in local dev fallback
+                }
+
                 return {
                     id: user.id.toString(),
                     name: user.name,
                     email: user.email,
                     role: user.role,
                     pwv: computePasswordVersion(user.passwordHash),
+                    sid: webSessionId,
                     mailRoutingBetaEnabled: Boolean(user.mailRoutingBetaEnabled),
                 };
             },
@@ -137,6 +167,9 @@ export const authOptions: AuthOptions = {
                 token.role = authUser.role;
                 token.id = authUser.id;
                 token.pwv = authUser.pwv;
+                if (authUser.sid) {
+                    token.sid = authUser.sid;
+                }
                 token.mailRoutingBetaEnabled = Boolean(authUser.mailRoutingBetaEnabled);
                 if (hasDatabaseUrl) {
                     try {
@@ -169,11 +202,13 @@ export const authOptions: AuthOptions = {
 
             if (hasDatabaseUrl && userId) {
                 try {
-                    const [dbUser, settings] = await Promise.all([
+                    const sessionId = typeof token.sid === "string" ? token.sid : undefined;
+                    const [dbUser, settings, sessionStillActive] = await Promise.all([
                         prisma.user.findUnique({
                             where: { id: userId },
                             select: {
                                 role: true,
+                                status: true,
                                 name: true,
                                 email: true,
                                 passwordHash: true,
@@ -188,21 +223,24 @@ export const authOptions: AuthOptions = {
                                 mailRoutingSelfOptIn: true,
                             },
                         }),
+                        sessionId ? isWebSessionActive(sessionId).catch(() => true) : Promise.resolve(true),
                     ]);
 
                     const isUnverifiedContributor =
                         dbUser?.role === "CONTRIBUTOR" && !dbUser.emailVerified;
+                    const isSuspended = dbUser?.status === "SUSPENDED";
                     const passwordRotated =
                         Boolean(dbUser) &&
                         typeof token.pwv === "string" &&
                         computePasswordVersion(dbUser!.passwordHash) !== token.pwv;
 
-                    if (!dbUser || isUnverifiedContributor || passwordRotated) {
+                    if (!dbUser || isSuspended || isUnverifiedContributor || passwordRotated || !sessionStillActive) {
                         delete token.role;
                         delete token.id;
                         delete token.email;
                         delete token.name;
                         delete token.pwv;
+                        delete token.sid;
                         delete token.mailRoutingBetaEnabled;
                         delete token.mailRoutingBetaAvailable;
                         delete token.mailRoutingSelfOptIn;
@@ -249,12 +287,16 @@ export const authOptions: AuthOptions = {
                 const sessionUser = session.user as {
                     role?: unknown;
                     id?: unknown;
+                    sessionId?: unknown;
                     mailRoutingBetaEnabled?: unknown;
                     mailRoutingBetaAvailable?: unknown;
                     mailRoutingSelfOptIn?: unknown;
                 };
                 sessionUser.role = token.role;
                 sessionUser.id = token.id;
+                if (typeof token.sid === "string") {
+                    sessionUser.sessionId = token.sid;
+                }
                 sessionUser.mailRoutingBetaEnabled = Boolean(token.mailRoutingBetaEnabled);
                 sessionUser.mailRoutingBetaAvailable = token.mailRoutingBetaAvailable !== false;
                 sessionUser.mailRoutingSelfOptIn = token.mailRoutingSelfOptIn !== false;

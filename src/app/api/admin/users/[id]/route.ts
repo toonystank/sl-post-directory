@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth-guard";
 import { verifySameOrigin } from "@/lib/csrf";
 import { prisma } from "@/lib/prisma";
 import { adminUpdateRoleSchema } from "@/lib/validations";
+import { revokeAllUserSessions } from "@/lib/mobile-auth";
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -13,7 +14,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
 
         const { id } = await params;
-        const auth = await requireRole(["SUPER_ADMIN"]);
+        const auth = await requireRole(["SUPER_ADMIN"], req);
         if (!auth.ok) {
             return auth.response;
         }
@@ -26,39 +27,60 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                 { status: 400 }
             );
         }
-        const { role, mailRoutingBetaEnabled } = parsed.data;
+        const { role, status, mailRoutingBetaEnabled, revokeSessions } = parsed.data;
 
         const targetUser = await prisma.user.findUnique({
             where: { id },
-            select: { id: true, role: true, mailRoutingBetaEnabled: true },
+            select: { id: true, role: true, status: true, mailRoutingBetaEnabled: true },
         });
         if (!targetUser) {
             return NextResponse.json({ error: "User not found" }, { status: 404 });
         }
 
-        // Prevent modifying the user's own active role to avoid accidental lockouts,
-        // while allowing beta feature toggles on any account including self.
         if (role !== undefined && role !== targetUser.role && targetUser.id === auth.user.id) {
             return NextResponse.json({ error: "Cannot modify your own active role." }, { status: 400 });
         }
+        if (status === "SUSPENDED" && targetUser.id === auth.user.id) {
+            return NextResponse.json({ error: "Cannot suspend your own account." }, { status: 400 });
+        }
 
-        const updateData: { role?: string; mailRoutingBetaEnabled?: boolean } = {};
+        const updateData: { role?: string; status?: string; mailRoutingBetaEnabled?: boolean } = {};
         if (role !== undefined) updateData.role = role;
+        if (status !== undefined) updateData.status = status;
         if (mailRoutingBetaEnabled !== undefined) {
             updateData.mailRoutingBetaEnabled = mailRoutingBetaEnabled;
         }
 
-        const updatedUser = await prisma.user.update({
-            where: { id },
-            data: updateData,
-            select: {
-                id: true,
-                name: true,
-                email: true,
-                role: true,
-                mailRoutingBetaEnabled: true,
-            },
-        });
+        const updatedUser =
+            Object.keys(updateData).length > 0
+                ? await prisma.user.update({
+                      where: { id },
+                      data: updateData,
+                      select: {
+                          id: true,
+                          name: true,
+                          email: true,
+                          role: true,
+                          status: true,
+                          mailRoutingBetaEnabled: true,
+                      },
+                  })
+                : await prisma.user.findUnique({
+                      where: { id },
+                      select: {
+                          id: true,
+                          name: true,
+                          email: true,
+                          role: true,
+                          status: true,
+                          mailRoutingBetaEnabled: true,
+                      },
+                  });
+
+        let revokedCount = 0;
+        if (revokeSessions || status === "SUSPENDED") {
+            revokedCount = await revokeAllUserSessions(id);
+        }
 
         const logs: Promise<unknown>[] = [];
         if (role !== undefined && role !== targetUser.role) {
@@ -72,6 +94,33 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                             previousRole: targetUser.role,
                             newRole: role,
                         }),
+                    },
+                })
+            );
+        }
+        if (status !== undefined && status !== targetUser.status) {
+            logs.push(
+                prisma.actionLog.create({
+                    data: {
+                        userId: auth.user.id,
+                        action: status === "SUSPENDED" ? "SUSPENDED_USER" : "REACTIVATED_USER",
+                        details: JSON.stringify({
+                            targetUserId: id,
+                            previousStatus: targetUser.status,
+                            newStatus: status,
+                            revokedSessions: revokedCount,
+                        }),
+                    },
+                })
+            );
+        }
+        if (revokeSessions && status !== "SUSPENDED") {
+            logs.push(
+                prisma.actionLog.create({
+                    data: {
+                        userId: auth.user.id,
+                        action: "ADMIN_REVOKED_SESSIONS",
+                        details: JSON.stringify({ targetUserId: id, revokedCount }),
                     },
                 })
             );
@@ -102,7 +151,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
 
         return NextResponse.json(
-            { success: true, user: updatedUser },
+            { success: true, user: updatedUser, revokedSessions: revokedCount },
             { headers: { "Cache-Control": "no-store" } }
         );
     } catch (error: unknown) {
@@ -119,7 +168,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         }
 
         const { id } = await params;
-        const auth = await requireRole(["SUPER_ADMIN"]);
+        const auth = await requireRole(["SUPER_ADMIN"], req);
         if (!auth.ok) {
             return auth.response;
         }
@@ -132,7 +181,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ error: "Cannot delete your own account." }, { status: 400 });
         }
 
-        // Atomic deletion: remove edit requests, action logs, and user in a single transaction
         await prisma.$transaction(async (tx) => {
             await tx.actionLog.deleteMany({ where: { userId: id } });
             await tx.editRequest.deleteMany({ where: { requestedById: id } });
@@ -147,7 +195,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         });
 
         return NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
-
     } catch (error: unknown) {
         console.error("Super Admin Delete User Error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

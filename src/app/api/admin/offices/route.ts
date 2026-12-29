@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import { Prisma } from "@prisma/client";
-import { authOptions } from "@/app/api/auth/[...nextauth]/options";
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { loadLocalOffices } from "@/lib/local-sqlite";
 import { normalizePostalCode, postalCodeSearchVariants } from "@/lib/site";
@@ -9,11 +8,9 @@ import { normalizePostalCode, postalCodeSearchVariants } from "@/lib/site";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-    const session = await getServerSession(authOptions);
-    const user = session?.user as { role?: string } | undefined;
-
-    if (!session || !["SUPER_ADMIN", "ADMIN", "MODERATOR", "CONTRIBUTOR"].includes(user?.role || "")) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await requireRole(ALL_AUTH_ROLES, request);
+    if (!auth.ok) {
+        return auth.response;
     }
 
     const searchParams = request.nextUrl.searchParams;

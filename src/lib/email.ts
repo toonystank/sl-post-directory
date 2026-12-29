@@ -129,6 +129,32 @@ export async function sendVerificationEmail(toEmail: string, userName: string, t
     });
 }
 
+export async function sendPasswordResetEmail(toEmail: string, userName: string, token: string) {
+    const baseUrl = (process.env.NEXTAUTH_URL?.trim() || getSiteUrl()).replace(/\/+$/, "");
+    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    const safeName = escapeHtml(userName);
+
+    await sendOrLog({
+        from: resolveFromAddress(),
+        to: toEmail,
+        subject: "Reset your password - Lanka Post Directory",
+        html: `
+            <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; color: #1a1614;">
+                <h2 style="color: #b4161b;">Password Reset Request</h2>
+                <p>Hello ${safeName},</p>
+                <p>We received a request to reset the password for your Lanka Post Directory account. Click the button below to choose a new password. This link expires in 1 hour.</p>
+                <div style="margin: 28px 0;">
+                    <a href="${resetUrl}" style="background-color: #b4161b; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Reset Password</a>
+                </div>
+                <p>If you didn't request this, you can safely ignore this email — your password will remain unchanged.</p>
+                <p style="font-size: 12px; color: #6c6258;">Direct link: <a href="${resetUrl}">${resetUrl}</a></p>
+                <br/>
+                <p>Best regards,<br/>The Lanka Post Directory Team</p>
+            </div>
+        `,
+    });
+}
+
 export async function sendEditRequestReceivedEmail(toEmail: string, userName: string, officeName: string) {
     const safeName = escapeHtml(userName);
     const safeOffice = escapeHtml(officeName);

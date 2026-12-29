@@ -413,3 +413,86 @@ export async function recomputeNearbyPlacesInDb(lat: number, lon: number): Promi
         return 0;
     }
 }
+
+/**
+ * Recomputes Top-5 `nearestOffices` for a single Place in PostgreSQL (used by the Admin Places Manager).
+ */
+export async function recomputeSinglePlaceNearestOfficesInDb(
+    placeId: string,
+    lat: number,
+    lon: number
+): Promise<NearestOfficeResult[]> {
+    if (!isValidSriLankaCoord(lat, lon) || !hasDatabaseUrl) return [];
+
+    const officeRadiusDeg = 0.55; // ~60 km search window
+    const nearbyOffices = await prisma.postOffice.findMany({
+        where: {
+            latitude: { gte: lat - officeRadiusDeg, lte: lat + officeRadiusDeg },
+            longitude: { gte: lon - officeRadiusDeg, lte: lon + officeRadiusDeg },
+        },
+        select: {
+            id: true,
+            slug: true,
+            name: true,
+            postalCode: true,
+            latitude: true,
+            longitude: true,
+            coordPrecision: true,
+            operatingHours: true,
+            rmsc: true,
+            controllingOffice: {
+                select: {
+                    id: true,
+                    slug: true,
+                    name: true,
+                    postalCode: true,
+                    fields: { where: { name: "Short Code" }, select: { value: true } },
+                },
+            },
+            fields: {
+                where: {
+                    name: { in: ["Type", "Grade", "Division", "Delivery", "Phone", "Telephone", "Short Code"] },
+                },
+                select: { name: true, value: true },
+            },
+        },
+    });
+
+    const candidates: GeoOfficeCandidate[] = nearbyOffices.map((o) => {
+        const gf = (n: string) => o.fields.find((f) => f.name === n)?.value?.trim() || "";
+        const rawPhone = gf("Phone") || gf("Telephone");
+        return {
+            id: o.id,
+            slug: o.slug,
+            name: o.name,
+            postalCode: normalizePostalCode(o.postalCode),
+            shortCode: gf("Short Code") || undefined,
+            type: gf("Type") || "Post Office",
+            grade: gf("Grade") || undefined,
+            division: gf("Division") || undefined,
+            delivery: gf("Delivery") || undefined,
+            phone: rawPhone ? formatSriLankaPhone(rawPhone.split("/")[0].trim()) : undefined,
+            rmsc: o.rmsc,
+            operatingHours: o.operatingHours,
+            latitude: o.latitude,
+            longitude: o.longitude,
+            coordPrecision: o.coordPrecision,
+            controllingOffice: o.controllingOffice
+                ? {
+                      id: o.controllingOffice.id,
+                      slug: o.controllingOffice.slug,
+                      name: o.controllingOffice.name,
+                      postalCode: normalizePostalCode(o.controllingOffice.postalCode),
+                      shortCode: o.controllingOffice.fields[0]?.value,
+                  }
+                : null,
+        };
+    });
+
+    const nearest = selectNearestOffices(lat, lon, candidates, { limit: 5 });
+    await prisma.place.update({
+        where: { id: placeId },
+        data: { nearestOffices: JSON.parse(JSON.stringify(nearest)) },
+    });
+    return nearest;
+}

@@ -106,21 +106,81 @@ model PostOfficeField {
 }
 
 model User {
-  id                String        @id @default(cuid())
-  name              String
-  email             String        @unique
-  passwordHash      String
-  role              String        @default("CONTRIBUTOR")
-  emailVerified     DateTime?
-  verificationToken String?       @unique
+  id                     String               @id @default(cuid())
+  name                   String
+  email                  String               @unique
+  passwordHash           String
+  role                   String               @default("CONTRIBUTOR")
+  status                 String               @default("ACTIVE") // ACTIVE, SUSPENDED
+  avatarUrl              String?
+  bio                    String?
+  district               String?
+  phone                  String?
+  preferredLocale        String               @default("en")
+  preferredCurrency      String               @default("LKR")
+  emailVerified          DateTime?
+  verificationToken      String?              @unique
   twoFactorSecret        String?
-  twoFactorEnabled       Boolean       @default(false)
-  backupCodes            String[]      @default([])
-  mailRoutingBetaEnabled Boolean       @default(false)
+  twoFactorEnabled       Boolean              @default(false)
+  backupCodes            String[]             @default([])
+  mailRoutingBetaEnabled Boolean              @default(false)
+  lastLoginAt            DateTime?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @default(now()) @updatedAt
   postOfficeId           String?
-  postOffice        PostOffice?   @relation(fields: [postOfficeId], references: [id], onDelete: SetNull)
-  edits             EditRequest[]
-  actionLogs        ActionLog[]
+  postOffice             PostOffice?          @relation(fields: [postOfficeId], references: [id], onDelete: SetNull)
+  edits                  EditRequest[]
+  actionLogs             ActionLog[]
+  sessions               UserSession[]
+  bookmarks              UserBookmark[]
+  passwordResets         PasswordResetToken[]
+
+  @@index([role, status])
+}
+
+model UserSession {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  platform     String    @default("WEB") // WEB, ANDROID
+  deviceName   String
+  ipAddress    String?
+  lastActiveAt DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model UserBookmark {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetType String   // OFFICE, PLACE
+  targetSlug String
+  label      String
+  subtitle   String?
+  postalCode String?
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, targetType, targetSlug])
+  @@index([userId, createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model ActionLog {
@@ -135,17 +195,22 @@ model ActionLog {
 }
 
 model EditRequest {
-  id            String     @id @default(cuid())
+  id            String      @id @default(cuid())
   postOfficeId  String?
   requestedById String
-  type          String     @default("EDIT")   // EDIT, REMOVAL, ADD
-  changes       String     // JSON string
+  type          String      @default("EDIT") // EDIT, REMOVAL, ADD
+  changes       String      // JSON string
   reason        String?
-  status        String     @default("PENDING")
-  createdAt     DateTime   @default(now())
-  
+  moderatorNote String?
+  status        String      @default("PENDING")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @default(now()) @updatedAt
+
   postOffice    PostOffice? @relation(fields: [postOfficeId], references: [id], onDelete: SetNull)
-  requestedBy   User       @relation(fields: [requestedById], references: [id])
+  requestedBy   User        @relation(fields: [requestedById], references: [id])
+
+  @@index([requestedById])
+  @@index([status])
 }
 
 model SiteSettings {

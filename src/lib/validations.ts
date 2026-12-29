@@ -10,6 +10,94 @@ export const turnstileTokenSchema = z.string().nullable().optional();
 
 export const USER_ROLES = ["CONTRIBUTOR", "MODERATOR", "ADMIN", "SUPER_ADMIN"] as const;
 export const roleSchema = z.enum(USER_ROLES);
+export const USER_STATUSES = ["ACTIVE", "SUSPENDED"] as const;
+export const userStatusSchema = z.enum(USER_STATUSES);
+
+// Mobile & Recovery Auth Payloads
+export const mobileLoginSchema = z.object({
+    email: emailSchema,
+    password: z.string().min(1, "Password is required").max(100),
+    token: z.string().trim().max(32).optional(),
+    deviceName: z.string().trim().max(80).optional(),
+    platform: z.enum(["ANDROID", "WEB"]).optional().default("ANDROID"),
+});
+
+export const mobileRegisterSchema = z.object({
+    name: nameSchema,
+    email: emailSchema,
+    password: passwordSchema,
+});
+
+export const forgotPasswordSchema = z.object({
+    email: emailSchema,
+    turnstileToken: turnstileTokenSchema,
+});
+
+export const resetPasswordSchema = z.object({
+    token: z.string().trim().min(20, "Invalid reset token").max(200),
+    newPassword: passwordSchema,
+});
+
+export const resendVerificationSchema = z.object({
+    email: emailSchema,
+});
+
+// User Profile & Bookmark Payloads
+const optionalAvatarUrlSchema = z
+    .string()
+    .trim()
+    .max(2048)
+    .nullable()
+    .optional()
+    .refine((val) => !val || isUploadcareImageUrl(val), "Avatar must be uploaded via Uploadcare")
+    .transform((val) => {
+        if (val === undefined) return undefined;
+        return val ? normalizeUploadcareImageUrl(val) : null;
+    });
+
+export const profileUpdateSchema = z.object({
+    name: nameSchema.optional(),
+    bio: z.string().trim().max(280, "Bio must be 280 characters or fewer").nullable().optional(),
+    district: z.string().trim().max(60).nullable().optional(),
+    phone: z
+        .string()
+        .trim()
+        .max(24)
+        .regex(/^[0-9+\-\s()]*$/, "Phone number contains invalid characters")
+        .nullable()
+        .optional(),
+    avatarUrl: optionalAvatarUrlSchema,
+    postOfficeId: z.string().trim().max(64).nullable().optional(),
+    preferredLocale: z.enum(["en", "si", "ta"]).optional(),
+    preferredCurrency: z.enum(["LKR", "USD"]).optional(),
+});
+
+export const bookmarkSchema = z.object({
+    targetType: z.enum(["OFFICE", "PLACE"]),
+    targetSlug: z.string().trim().min(1).max(160),
+    label: z.string().trim().min(1).max(120),
+    subtitle: z.string().trim().max(160).nullable().optional(),
+    postalCode: z.string().trim().max(20).nullable().optional(),
+});
+
+// Admin Place / Village Editor Payload
+export const adminPlaceUpdateSchema = z.object({
+    name: z.string().trim().min(1).max(120).optional(),
+    nameSi: z.string().trim().max(160).nullable().optional(),
+    nameTa: z.string().trim().max(160).nullable().optional(),
+    dsDivision: z.string().trim().min(1).max(100).optional(),
+    district: z.string().trim().min(1).max(80).optional(),
+    province: z.string().trim().min(1).max(80).optional(),
+    placeType: z
+        .enum(["DS_DIVISION", "TOWN", "SUBURB", "GN_DIVISION", "VILLAGE", "HAMLET", "ESTATE"])
+        .optional(),
+    latitude: z.number().min(5.5).max(10.1).optional(),
+    longitude: z.number().min(79.3).max(82.2).optional(),
+    coordPrecision: z.enum(["EXACT_POINT", "GN_CENTROID", "DS_CENTROID"]).optional(),
+    population: z.number().int().min(0).max(5_000_000).optional(),
+    indexable: z.boolean().optional(),
+    recomputeNearest: z.boolean().optional(),
+});
 
 // Registration payload
 export const registerSchema = z.object({
@@ -157,11 +245,17 @@ export const adminCreateUserSchema = z.object({
 export const adminUpdateRoleSchema = z
     .object({
         role: roleSchema.optional(),
+        status: userStatusSchema.optional(),
         mailRoutingBetaEnabled: z.boolean().optional(),
+        revokeSessions: z.boolean().optional(),
     })
     .refine(
-        (data) => data.role !== undefined || data.mailRoutingBetaEnabled !== undefined,
-        "At least one field (role or mailRoutingBetaEnabled) is required"
+        (data) =>
+            data.role !== undefined ||
+            data.status !== undefined ||
+            data.mailRoutingBetaEnabled !== undefined ||
+            data.revokeSessions === true,
+        "At least one update field (role, status, mailRoutingBetaEnabled, or revokeSessions) is required"
     );
 
 export const userBetaFeaturesSchema = z.object({
@@ -211,6 +305,7 @@ export const disable2faSchema = z.object({
 export const moderateRequestSchema = z.object({
     requestId: z.string().trim().min(1, "Request ID is required").max(64),
     action: z.enum(["APPROVE", "REJECT", "MORE_INFO"]),
+    moderatorNote: z.string().trim().max(500).optional(),
 });
 
 export const reviewModerationSchema = z.object({
