@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { ArrowLeft, ShieldCheck, Smartphone, MapPin, Building2 } from "lucide-react";
 import { Link } from "@/navigation";
-import StampLogo from "@/components/brand/StampLogo";
+import StampLogo, { StampMark } from "@/components/brand/StampLogo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 interface AuthSplitLayoutProps {
@@ -46,14 +46,12 @@ export default function AuthSplitLayout({
                     </Link>
 
                     <div className="mt-10 flex items-center gap-3.5">
-                        <div className="h-11 w-11 rounded-xl bg-[#B4161B] flex items-center justify-center shadow-md ring-1 ring-white/10">
-                            <StampLogo size={26} />
-                        </div>
-                        <div>
-                            <p className="font-heading text-xl font-extrabold tracking-tight text-white">
+                        <StampMark size={42} className="drop-shadow-sm" />
+                        <div className="min-w-0">
+                            <p className="font-heading text-xl font-extrabold tracking-tight text-white leading-tight">
                                 Lanka Post Directory
                             </p>
-                            <p className="font-mono text-[11px] uppercase tracking-widest text-[#F5B700]">
+                            <p className="font-mono text-[10.5px] uppercase tracking-widest text-[#F5B700] mt-0.5">
                                 Sri Lanka Postal Network
                             </p>
                         </div>

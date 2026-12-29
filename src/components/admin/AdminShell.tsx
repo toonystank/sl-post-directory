@@ -23,7 +23,7 @@ import {
     PanelLeftOpen,
 } from "lucide-react";
 import { Link, usePathname } from "@/navigation";
-import StampLogo from "@/components/brand/StampLogo";
+import { StampMark } from "@/components/brand/StampLogo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Sheet, SheetContent } from "@/components/shell/Sheet";
 import { stripLocalePrefix } from "@/lib/locale";
@@ -265,9 +265,7 @@ export default function AdminShell({ user, queueBadge, children }: AdminShellPro
                     )}
                 >
                     <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0">
-                        <span className="h-9 w-9 rounded-xl bg-[#B4161B] flex items-center justify-center shrink-0 shadow-sm">
-                            <StampLogo size={22} />
-                        </span>
+                        <StampMark size={34} />
                         {!collapsed && (
                             <div className="min-w-0">
                                 <p className="font-heading text-sm font-extrabold tracking-tight text-white truncate">
@@ -475,10 +473,10 @@ export default function AdminShell({ user, queueBadge, children }: AdminShellPro
                     <div className="flex items-center gap-2.5 min-w-0">
                         <Link
                             href="/dashboard"
-                            className="h-8 w-8 rounded-lg bg-[#B4161B] flex items-center justify-center shrink-0"
+                            className="shrink-0"
                             aria-label="Control Desk"
                         >
-                            <StampLogo size={20} />
+                            <StampMark size={30} />
                         </Link>
                         <div className="min-w-0">
                             <p className="font-heading text-sm font-extrabold leading-tight truncate text-white">
