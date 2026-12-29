@@ -101,6 +101,8 @@
     "titleOffice": "Post office",
     "titleSuggest": "Suggest an edit",
     "titleRegister": "Create account",
+    "titleAbout": "About",
+    "titleTerms": "Terms of use",
     "titlePrivacy": "Privacy policy",
     "currencyLabel": "Rates currency",
     "disclaimerShort": "Independent community directory · not affiliated with Sri Lanka Post"
@@ -331,7 +333,7 @@
     "air": "Air",
     "sea": "Sea",
     "whyTitle": "Why a country or service may be unavailable:",
-    "whyBody": "1) Direct air/sea dispatch required (e.g., Sea Mail suspended for Canada & Maldives; unavailable for landlocked states). 2) U-Packet & TDS require bilateral UPU agreements. 3) 19 EU states restrict commercial parcels €45–€150. 4) Airspace/conflict suspensions apply to Israel, Lebanon, Russia & Ukraine.",
+    "whyBody": "1) Direct air/sea dispatch required (unavailable for landlocked states or routes without active sea-bag dispatch). 2) U-Packet & TDS require bilateral UPU agreements. 3) 19 EU states restrict commercial parcels €45–€150. 4) Airspace/conflict suspensions apply to Israel, Lebanon, Russia & Ukraine.",
     "step3AirTitle": "Select Postal Service",
     "step3SeaTitle": "Select Sea Mail Service",
     "registeredShort": "Registered",

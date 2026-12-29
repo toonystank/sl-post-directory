@@ -7,6 +7,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -112,6 +118,21 @@ private val INDIC_PLACE_ALIASES = mapOf(
     "බොරැල්ල" to "Borella", "பொரள்ளை" to "Borella",
     "කොල්ලුපිටිය" to "Kollupitiya", "கொள்ளுப்பிட்டி" to "Kollupitiya",
     "මරදාන" to "Maradana", "மருதானை" to "Maradana",
+    "කොටහේන" to "Kotahena", "கொட்டாஞ்சேனை" to "Kotahena",
+    "ජා-ඇල" to "Ja-Ela", "ජා ඇල" to "Ja-Ela",
+    "කඩුවෙල" to "Kaduwela",
+    "නාවලපිටිය" to "Nawalapitiya", "நாவலப்பிட்டி" to "Nawalapitiya",
+    "කඩුගන්නාව" to "Kadugannawa",
+    "කල්මුනේ" to "Kalmunai", "கல்முனை" to "Kalmunai",
+    "අක්කරපත්තුව" to "Akkaraipattu", "அக்கரைப்பற்று" to "Akkaraipattu",
+    "චාවකච්චේරි" to "Chavakachcheri", "சாவகச்சேரி" to "Chavakachcheri",
+    "පේදුරුතුඩුව" to "Point Pedro", "பருத்தித்துறை" to "Point Pedro",
+    "කාත්තන්කුඩි" to "Kattankudy", "காத்தான்குடி" to "Kattankudy",
+    "මහියංගණය" to "Mahiyangana",
+    "මිහින්තලේ" to "Mihintale",
+    "කටුනායක" to "Katunayake",
+    "තිස්සමහාරාමය" to "Tissamaharama",
+    "ශ්‍රී ජයවර්ධනපුර" to "Sri Jayawardhanapura",
 )
 
 private val ROMANIZED_ALIASES = mapOf(
@@ -194,6 +215,12 @@ private val ROMANIZED_ALIASES = mapOf(
     "bia" to RomanAlias("Katunayake", "11450"),
     "avissawella" to RomanAlias("Seethawaka (Awissawella)", "10700"),
     "awissawella" to RomanAlias("Seethawaka (Awissawella)", "10700"),
+    "kilinochchiya" to RomanAlias("Kilinochchi", "44000"),
+    "mannarama" to RomanAlias("Mannar", "41000"),
+    "peduruthuduwa" to RomanAlias("Point Pedro", "40600"),
+    "paruthithurai" to RomanAlias("Point Pedro", "40600"),
+    "lkcmba" to RomanAlias("Central Mail Exchange", "01000"),
+    "cmba" to RomanAlias("Central Mail Exchange", "01000"),
 )
 
 private fun toSriLankanPhonetic(raw: String): String {
@@ -402,6 +429,10 @@ private data class ScoredHit(
 
 class OfficeRepository(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
 
     @Volatile
     private var cachedOffices: List<PostOfficeRecord>? = null
@@ -418,111 +449,299 @@ class OfficeRepository(private val context: Context) {
     @Volatile
     private var cachedTypes: List<String> = emptyList()
 
+    @Volatile
+    private var cachedServices: List<String> = emptyList()
+
+    private fun liveIndexFile(): File = File(context.filesDir, "offices_live_index_v5.json")
+
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun loadOffices(): List<PostOfficeRecord> {
         cachedOffices?.let { return it }
         return withContext(Dispatchers.IO) {
             cachedOffices?.let { return@withContext it }
-            val list = context.assets.open("offices.json").buffered(16 * 1024).use { stream ->
+            val bundled = context.assets.open("offices.json").buffered(16 * 1024).use { stream ->
                 json.decodeFromStream<List<PostOfficeRecord>>(stream)
             }
-            val slugMap = HashMap<String, PostOfficeRecord>(list.size * 2)
-            val divSet = HashSet<String>(64)
-            val typeSet = HashSet<String>(16)
-            val idx = ArrayList<IndexedOffice>(list.size)
+            val liveFile = liveIndexFile()
+            val merged = if (liveFile.exists()) {
+                runCatching {
+                    decodeCompactIndex(liveFile.readText(), bundled)
+                }.getOrNull()?.takeIf { it.isNotEmpty() } ?: bundled
+            } else bundled
+            rebuildIndex(merged)
+            merged
+        }
+    }
 
-            for (o in list) {
-                slugMap[o.slug] = o
-                val divTrim = o.division.trim()
-                if (divTrim.isNotEmpty()) divSet.add(divTrim)
-                val typeTrim = o.type.trim()
-                if (typeTrim.isNotEmpty()) typeSet.add(typeTrim)
+    /**
+     * Fetches live /api/offices/index (ETag-cached compact v5 tuple index) so Android automatically
+     * reflects all 4,049+ live offices, fresh GPS pins, hours, and services without an APK rebuild.
+     */
+    suspend fun syncLiveIndex(baseUrl: String, prefs: AppPreferences): Int = withContext(Dispatchers.IO) {
+        val current = loadOffices()
+        runCatching {
+            val url = "${baseUrl.trim().trimEnd('/')}/api/offices/index"
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "LankaPostAndroid/3.0")
+            val existingEtag = prefs.getOfficeIndexEtag()
+            if (!existingEtag.isNullOrBlank() && liveIndexFile().exists()) {
+                reqBuilder.header("If-None-Match", existingEtag)
+            }
+            httpClient.newCall(reqBuilder.build()).execute().use { res ->
+                if (res.code == 304) return@runCatching current.size
+                if (!res.isSuccessful) return@runCatching current.size
+                val raw = res.body?.string() ?: return@runCatching current.size
+                val decoded = decodeCompactIndex(raw, current)
+                if (decoded.isEmpty()) return@runCatching current.size
+                liveIndexFile().writeText(raw)
+                prefs.setOfficeIndexSync(res.header("ETag"), decoded.size)
+                rebuildIndex(decoded)
+                decoded.size
+            }
+        }.getOrDefault(current.size)
+    }
 
-                val delL = o.delivery.trim().lowercase()
-                val isDelYes = delL.startsWith("yes") || delL.startsWith("delivery")
-                val isDelNo = delL.startsWith("no") || delL.startsWith("non")
-                val firstCh = o.name.firstOrNull()?.uppercaseChar() ?: '\u0000'
+    private fun decodeCompactIndex(rawJson: String, fallbackList: List<PostOfficeRecord>): List<PostOfficeRecord> {
+        val root = JSONObject(rawJson)
+        val rows = root.optJSONArray("r") ?: return emptyList()
+        if (rows.length() == 0) return emptyList()
+        val divisions = jsonStringList(root.optJSONArray("d"))
+        val types = jsonStringList(root.optJSONArray("t"))
+        val servicesTbl = jsonStringList(root.optJSONArray("s"))
+        val rmscTbl = jsonStringList(root.optJSONArray("m"))
+        val hoursTbl = jsonStringList(root.optJSONArray("h"))
+        val fallbackBySlug = fallbackList.associateBy { it.slug }
 
-                val nameTrim = o.name.trim()
-                val nameL = nameTrim.lowercase()
-                val tokens = extractTokens(nameTrim)
-                val nameCompact = tokens.joinToString("")
-                val phoneticStrict = toSriLankanPhonetic(nameCompact)
-                val phoneticLoose = toSriLankanPhoneticLoose(phoneticStrict)
-                val tokensStrict = tokens.map(::toSriLankanPhonetic).filter { it.isNotEmpty() }
-                val tokensLoose = tokensStrict.map(::toSriLankanPhoneticLoose).filter { it.isNotEmpty() }
-                val parens = PAREN_REGEX.findAll(nameTrim).map { it.groupValues[1].trim() }.filter { it.length >= 3 }.toList()
-                val parenStrict = parens.map(::toSriLankanPhonetic).filter { it.isNotEmpty() }
-                val parenLoose = parenStrict.map(::toSriLankanPhoneticLoose).filter { it.isNotEmpty() }
+        val n = rows.length()
+        val slugs = Array(n) { "" }
+        val names = Array(n) { "" }
+        val codes = Array(n) { "" }
+        val shorts = Array(n) { "" }
+        val dels = Array(n) { "" }
+        val typStrs = Array(n) { "" }
+        val ctrlIdx = IntArray(n) { -1 }
 
-                val codeNorm = o.postalCode.trim().let { c ->
-                    if (DIGITS_1_TO_5.matches(c) && (c.toIntOrNull() ?: 0) > 0) c.padStart(5, '0') else c
-                }
-                val codeL = codeNorm.lowercase()
-                val divL = divTrim.lowercase()
-                val divCompact = divL.replace(NON_ALNUM_REGEX, "")
-                val divStrict = toSriLankanPhonetic(divCompact)
-                val divLoose = toSriLankanPhoneticLoose(divStrict)
-                val typeL = typeTrim.lowercase()
-                val isMain = typeL.isEmpty() || typeL == "post office" || typeL == "general post office" ||
-                    typeL == "supra post office" || o.grade.contains("supra", ignoreCase = true)
-                val has5Digit = codeNorm.length == 5 && DIGITS_ONLY.matches(codeNorm)
-                val hasQual = SUB_QUALIFIER_REGEX.containsMatchIn(nameTrim)
-                val priority = when {
-                    isMain && has5Digit && !hasQual -> 0
-                    isMain && has5Digit -> 1
-                    has5Digit && typeL != "agency post office" -> 2
-                    else -> 3
-                }
+        for (i in 0 until n) {
+            val row = rows.optJSONArray(i) ?: continue
+            slugs[i] = row.optString(1)
+            names[i] = row.optString(2)
+            codes[i] = row.optString(3)
+            val tIdx = row.optInt(5, -1)
+            val flags = row.optInt(7, 0)
+            val isSupra = (flags and (1 shl 3)) != 0
+            typStrs[i] = when {
+                tIdx in types.indices -> types[tIdx]
+                isSupra -> "Supra Post Office"
+                else -> "Post Office"
+            }
+            dels[i] = when {
+                (flags and (1 shl 1)) != 0 -> "Delivery"
+                (flags and (1 shl 2)) != 0 -> "Non-Delivery"
+                else -> ""
+            }
+            shorts[i] = row.optString(9)
+            ctrlIdx[i] = row.optInt(11, -1)
+        }
 
-                idx.add(
-                    IndexedOffice(
-                        record = o,
-                        nameL = nameL,
-                        nameCompact = nameCompact,
-                        phoneticStrict = phoneticStrict,
-                        phoneticLoose = phoneticLoose,
-                        tokens = tokens,
-                        tokensStrict = tokensStrict,
-                        tokensLoose = tokensLoose,
-                        parenStrict = parenStrict,
-                        parenLoose = parenLoose,
-                        codeL = codeL,
-                        codeStripped = codeL.trimStart('0'),
-                        shortL = o.shortCode.trim().lowercase(),
-                        divL = divL,
-                        divCompact = divCompact,
-                        divStrict = divStrict,
-                        divLoose = divLoose,
-                        rmscL = o.rmsc.lowercase(),
-                        typeL = typeL,
-                        firstCharUpper = firstCh,
-                        isDeliveryYes = isDelYes,
-                        isDeliveryNo = isDelNo,
-                        is24HourEffective = o.is24Hour || o.operatingHours.contains("24 hour", ignoreCase = true),
-                        officePriority = priority,
-                    ),
+        val childrenMap = HashMap<Int, MutableList<SubOfficeRecord>>()
+        for (i in 0 until n) {
+            val p = ctrlIdx[i]
+            if (p in 0 until n) {
+                childrenMap.getOrPut(p) { mutableListOf() }.add(
+                    SubOfficeRecord(
+                        slug = slugs[i],
+                        name = names[i],
+                        postalCode = codes[i],
+                        shortCode = shorts[i],
+                        delivery = dels[i],
+                        type = typStrs[i],
+                    )
                 )
             }
-
-            bySlug = slugMap
-            cachedDivisions = divSet.sorted()
-            cachedTypes = typeSet.sorted()
-            searchIndex = idx
-            cachedOffices = list
-            list
         }
+
+        val out = ArrayList<PostOfficeRecord>(n)
+        for (i in 0 until n) {
+            val row = rows.optJSONArray(i) ?: continue
+            val slug = slugs[i]
+            val fb = fallbackBySlug[slug]
+            val dIdx = row.optInt(4, -1)
+            val flags = row.optInt(7, 0)
+            val is24h = (flags and 1) != 0
+            val isSupra = (flags and (1 shl 3)) != 0
+            val svcArr = row.optJSONArray(8)
+            val svcs = buildList {
+                if (svcArr != null) {
+                    for (j in 0 until svcArr.length()) {
+                        val si = svcArr.optInt(j, -1)
+                        if (si in servicesTbl.indices) add(servicesTbl[si])
+                    }
+                }
+            }
+            val mIdx = row.optInt(10, -1)
+            val hIdx = row.optInt(12, -1)
+            val lat = if (!row.isNull(13)) row.optDouble(13).takeIf { !it.isNaN() } else fb?.latitude
+            val lon = if (!row.isNull(14)) row.optDouble(14).takeIf { !it.isNaN() } else fb?.longitude
+            val precCode = row.optInt(15, -1)
+            val prec = when (precCode) {
+                0 -> "EXACT_POI"
+                1 -> "VILLAGE_CENTROID"
+                2 -> "APPROX_CONTROLLING"
+                else -> fb?.coordPrecision.orEmpty()
+            }
+            val p = ctrlIdx[i]
+            out.add(
+                PostOfficeRecord(
+                    id = row.optString(0).ifBlank { fb?.id.orEmpty() },
+                    slug = slug,
+                    name = names[i],
+                    postalCode = codes[i],
+                    shortCode = shorts[i].ifBlank { fb?.shortCode.orEmpty() },
+                    type = typStrs[i],
+                    grade = if (isSupra) "Supra" else fb?.grade.orEmpty(),
+                    division = if (dIdx in divisions.indices) divisions[dIdx] else fb?.division.orEmpty(),
+                    dpmg = fb?.dpmg.orEmpty(),
+                    rmsc = if (mIdx in rmscTbl.indices) rmscTbl[mIdx] else fb?.rmsc.orEmpty(),
+                    delivery = dels[i].ifBlank { fb?.delivery.orEmpty() },
+                    phone = row.optString(6).ifBlank { fb?.phone.orEmpty() },
+                    fax = fb?.fax.orEmpty(),
+                    operatingHours = if (hIdx in hoursTbl.indices) hoursTbl[hIdx] else fb?.operatingHours.orEmpty(),
+                    is24Hour = is24h,
+                    latitude = lat,
+                    longitude = lon,
+                    coordPrecision = prec,
+                    services = svcs,
+                    controllingSlug = if (p in 0 until n) slugs[p] else fb?.controllingSlug.orEmpty(),
+                    controllingName = if (p in 0 until n) names[p] else fb?.controllingName.orEmpty(),
+                    controllingCode = if (p in 0 until n) codes[p] else fb?.controllingCode.orEmpty(),
+                    controllingShortCode = if (p in 0 until n) shorts[p] else fb?.controllingShortCode.orEmpty(),
+                    controlledOffices = childrenMap[i]?.sortedBy { it.name } ?: fb?.controlledOffices.orEmpty(),
+                )
+            )
+        }
+        return out
+    }
+
+    private fun jsonStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return List(arr.length()) { arr.optString(it) }
+    }
+
+    private fun rebuildIndex(list: List<PostOfficeRecord>) {
+        val slugMap = HashMap<String, PostOfficeRecord>(list.size * 2)
+        val divSet = HashSet<String>(64)
+        val typeSet = HashSet<String>(16)
+        val svcSet = HashSet<String>(16)
+        val idx = ArrayList<IndexedOffice>(list.size)
+
+        for (o in list) {
+            slugMap[o.slug] = o
+            val divTrim = o.division.trim()
+            if (divTrim.isNotEmpty()) divSet.add(divTrim)
+            val typeTrim = o.type.trim()
+            if (typeTrim.isNotEmpty()) typeSet.add(typeTrim)
+            if (o.grade.contains("supra", ignoreCase = true)) typeSet.add("Supra Post Office")
+            o.services.forEach { if (it.isNotBlank()) svcSet.add(it.trim()) }
+
+            val delL = o.delivery.trim().lowercase()
+            val isDelYes = delL.startsWith("yes") || delL.startsWith("delivery")
+            val isDelNo = delL.startsWith("no") || delL.startsWith("non")
+            val firstCh = o.name.firstOrNull()?.uppercaseChar() ?: '\u0000'
+
+            val nameTrim = o.name.trim()
+            val nameL = nameTrim.lowercase()
+            val tokens = extractTokens(nameTrim)
+            val nameCompact = tokens.joinToString("")
+            val phoneticStrict = toSriLankanPhonetic(nameCompact)
+            val phoneticLoose = toSriLankanPhoneticLoose(phoneticStrict)
+            val tokensStrict = tokens.map(::toSriLankanPhonetic).filter { it.isNotEmpty() }
+            val tokensLoose = tokensStrict.map(::toSriLankanPhoneticLoose).filter { it.isNotEmpty() }
+            val parens = PAREN_REGEX.findAll(nameTrim).map { it.groupValues[1].trim() }.filter { it.length >= 3 }.toList()
+            val parenStrict = parens.map(::toSriLankanPhonetic).filter { it.isNotEmpty() }
+            val parenLoose = parenStrict.map(::toSriLankanPhoneticLoose).filter { it.isNotEmpty() }
+
+            val codeNorm = o.postalCode.trim().let { c ->
+                if (DIGITS_1_TO_5.matches(c) && (c.toIntOrNull() ?: 0) > 0) c.padStart(5, '0') else c
+            }
+            val codeL = codeNorm.lowercase()
+            val divL = divTrim.lowercase()
+            val divCompact = divL.replace(NON_ALNUM_REGEX, "")
+            val divStrict = toSriLankanPhonetic(divCompact)
+            val divLoose = toSriLankanPhoneticLoose(divStrict)
+            val typeL = typeTrim.lowercase()
+            val isMain = typeL.isEmpty() || typeL == "post office" || typeL == "general post office" ||
+                typeL == "supra post office" || o.grade.contains("supra", ignoreCase = true)
+            val has5Digit = codeNorm.length == 5 && DIGITS_ONLY.matches(codeNorm)
+            val hasQual = SUB_QUALIFIER_REGEX.containsMatchIn(nameTrim)
+            val priority = when {
+                isMain && has5Digit && !hasQual -> 0
+                isMain && has5Digit -> 1
+                has5Digit && typeL != "agency post office" -> 2
+                else -> 3
+            }
+
+            idx.add(
+                IndexedOffice(
+                    record = o,
+                    nameL = nameL,
+                    nameCompact = nameCompact,
+                    phoneticStrict = phoneticStrict,
+                    phoneticLoose = phoneticLoose,
+                    tokens = tokens,
+                    tokensStrict = tokensStrict,
+                    tokensLoose = tokensLoose,
+                    parenStrict = parenStrict,
+                    parenLoose = parenLoose,
+                    codeL = codeL,
+                    codeStripped = codeL.trimStart('0'),
+                    shortL = o.shortCode.trim().lowercase(),
+                    divL = divL,
+                    divCompact = divCompact,
+                    divStrict = divStrict,
+                    divLoose = divLoose,
+                    rmscL = o.rmsc.lowercase(),
+                    typeL = typeL,
+                    firstCharUpper = firstCh,
+                    isDeliveryYes = isDelYes,
+                    isDeliveryNo = isDelNo,
+                    is24HourEffective = o.is24Hour || o.operatingHours.contains("24 hour", ignoreCase = true),
+                    officePriority = priority,
+                ),
+            )
+        }
+
+        bySlug = slugMap
+        cachedDivisions = divSet.sorted()
+        cachedTypes = typeSet.sorted()
+        cachedServices = svcSet.sorted()
+        searchIndex = idx
+        cachedOffices = list
     }
 
     fun getCachedOfficesSync(): List<PostOfficeRecord> = cachedOffices ?: emptyList()
     fun getBySlug(slug: String): PostOfficeRecord? = bySlug[slug]
     fun getDivisions(): List<String> = cachedDivisions
     fun getTypes(): List<String> = cachedTypes
+    fun getServices(): List<String> = cachedServices
 
+    /** Smart office-name hint resolver for Tracking cards (strips PO/(CO)/country suffixes, resolves IPS 5-digit codes & aliases). */
     fun findByNameHint(hint: String): PostOfficeRecord? {
-        val q = hint.trim()
-        if (q.length < 3) return null
-        return searchWithSuggestions(query = q, mode = "name", limit = 1).offices.firstOrNull()
+        val raw = hint.trim()
+        if (raw.length < 3) return null
+        val beforeDot = raw.substringBefore("·").trim()
+        val ipsDigits = Regex("""^[A-Z]{2,4}(\d{5})$""").find(beforeDot.uppercase())?.groupValues?.get(1)
+        if (ipsDigits != null) {
+            searchWithSuggestions(query = ipsDigits, mode = "name", limit = 1).offices.firstOrNull()?.let { return it }
+        }
+        val cleaned = beforeDot
+            .replace(Regex("""^(?:PO|SPO|C\.?O\.?)\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\((?:CO|PO|SPO|SO|DO)\)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+Post\s+Office$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        if (cleaned.length < 3) return null
+        return searchWithSuggestions(query = cleaned, mode = "name", limit = 1).offices.firstOrNull()
     }
 
     suspend fun searchAsync(
@@ -556,6 +775,7 @@ class OfficeRepository(private val context: Context) {
         officeType: String? = null,
         deliveryFilter: String? = null,
         only24Hour: Boolean = false,
+        serviceTag: String? = null,
         limit: Int = 80,
     ): OfficeSearchResult = withContext(Dispatchers.Default) {
         searchWithSuggestions(
@@ -566,6 +786,7 @@ class OfficeRepository(private val context: Context) {
             officeType = officeType,
             deliveryFilter = deliveryFilter,
             only24Hour = only24Hour,
+            serviceTag = serviceTag,
             limit = limit,
         )
     }
@@ -933,6 +1154,7 @@ class OfficeRepository(private val context: Context) {
         officeType: String? = null,
         deliveryFilter: String? = null, // "yes" | "no" | null
         only24Hour: Boolean = false,
+        serviceTag: String? = null,
         limit: Int = 80,
     ): OfficeSearchResult {
         val idx = searchIndex
@@ -942,18 +1164,29 @@ class OfficeRepository(private val context: Context) {
         val letterChar = letter?.firstOrNull()?.uppercaseChar()
         val divFilterL = division?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val typeFilterL = officeType?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val serviceFilterL = serviceTag?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+        fun matchesFilters(item: IndexedOffice): Boolean {
+            if (letterChar != null && item.firstCharUpper != letterChar) return false
+            if (divFilterL != null && item.divL != divFilterL) return false
+            if (typeFilterL != null) {
+                if (typeFilterL == "supra post office") {
+                    if (item.typeL != "supra post office" && !item.record.grade.contains("supra", ignoreCase = true)) return false
+                } else if (item.typeL != typeFilterL) return false
+            }
+            if (only24Hour && !item.is24HourEffective) return false
+            if (deliveryFilter == "yes" && !item.isDeliveryYes) return false
+            if (deliveryFilter == "no" && !item.isDeliveryNo) return false
+            if (serviceFilterL != null && item.record.services.none { it.equals(serviceFilterL, ignoreCase = true) }) return false
+            return true
+        }
 
         // Fast zero-sort path when query is empty
         if (trimmedQ.isEmpty()) {
             val result = ArrayList<PostOfficeRecord>(minOf(limit, 128))
             var total = 0
             for (item in idx) {
-                if (letterChar != null && item.firstCharUpper != letterChar) continue
-                if (divFilterL != null && item.divL != divFilterL) continue
-                if (typeFilterL != null && item.typeL != typeFilterL) continue
-                if (only24Hour && !item.is24HourEffective) continue
-                if (deliveryFilter == "yes" && !item.isDeliveryYes) continue
-                if (deliveryFilter == "no" && !item.isDeliveryNo) continue
+                if (!matchesFilters(item)) continue
                 total++
                 if (result.size < limit) result.add(item.record)
             }
@@ -965,13 +1198,7 @@ class OfficeRepository(private val context: Context) {
 
         val scored = ArrayList<ScoredHit>(128)
         for (item in idx) {
-            if (letterChar != null && item.firstCharUpper != letterChar) continue
-            if (divFilterL != null && item.divL != divFilterL) continue
-            if (typeFilterL != null && item.typeL != typeFilterL) continue
-            if (only24Hour && !item.is24HourEffective) continue
-            if (deliveryFilter == "yes" && !item.isDeliveryYes) continue
-            if (deliveryFilter == "no" && !item.isDeliveryNo) continue
-
+            if (!matchesFilters(item)) continue
             val hit = scoreItem(item, pq, mode)
             if (hit != null) scored.add(hit)
         }

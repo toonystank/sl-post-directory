@@ -100,7 +100,7 @@ object SmartSearchEngine {
 
     private val PURE_POSTCODE = Regex("^\\d{5}$")
     private val WEIGHT_REGEX = Regex(
-        """(?:^|\s)(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|kilogram|kilograms|g|gm|gms|gram|grams)(?=\s|$)""",
+        """(?:^|\s)(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|kilogram|kilograms|g|gm|gms|gram|grams|කි\.?ග්‍රෑ\.?|ග්‍රෑම්|கி\.?கி\.?|கிராம்)(?=\s|$)""",
         RegexOption.IGNORE_CASE,
     )
     private val COD_WORD = Regex("""\bcod\b""", RegexOption.IGNORE_CASE)
@@ -151,6 +151,15 @@ object SmartSearchEngine {
 
     private val SHORT_ALIASES = setOf("uk", "usa", "us", "uae", "aus", "nz", "hk", "sg", "ksa")
 
+    private val SRI_LANKAN_PLACE_COUNTRY_EXCEPTIONS = setOf(
+        "chinabay", "newzealandfarm", "scotlandestate", "karachchi", "karachi",
+    )
+
+    private val CONTEXTUAL_FOREIGN_CITY_ALIASES = mapOf(
+        "karachi" to "PK",
+        "male" to "MV",
+    )
+
     private val COUNTRY_ALIASES = mapOf(
         "taiwan" to "TW", "thaiwan" to "TW", "thiwan" to "TW", "taipei" to "TW",
         "uk" to "GB", "britain" to "GB", "greatbritain" to "GB", "england" to "GB",
@@ -169,8 +178,8 @@ object SmartSearchEngine {
         "philippines" to "PH", "philipines" to "PH", "phillipines" to "PH", "manila" to "PH",
         "indonesia" to "ID", "jakarta" to "ID", "vietnam" to "VN",
         "india" to "IN", "chennai" to "IN", "mumbai" to "IN", "delhi" to "IN",
-        "maldives" to "MV", "male" to "MV", "bangladesh" to "BD", "dhaka" to "BD",
-        "pakistan" to "PK", "karachi" to "PK", "nepal" to "NP", "kathmandu" to "NP",
+        "maldives" to "MV", "bangladesh" to "BD", "dhaka" to "BD",
+        "pakistan" to "PK", "nepal" to "NP", "kathmandu" to "NP",
         "saudi" to "SA", "saudiarabia" to "SA", "riyadh" to "SA", "jeddah" to "SA", "ksa" to "SA",
         "qatar" to "QA", "quatar" to "QA", "doha" to "QA",
         "kuwait" to "KW", "oman" to "OM", "muscat" to "OM", "bahrain" to "BH",
@@ -233,16 +242,44 @@ object SmartSearchEngine {
         val num = m.groupValues[1].toDoubleOrNull() ?: return null to rawQuery
         if (num <= 0.0) return null to rawQuery
         val unit = m.groupValues[2].lowercase()
-        val grams = (if (unit.startsWith("k")) num * 1000.0 else num).toInt().coerceIn(10, 40000)
+        val isKg = unit.startsWith("k") || unit.contains("කි") || unit.contains("கி")
+        val grams = (if (isKg) num * 1000.0 else num).toInt().coerceIn(10, 40000)
         val cleaned = rawQuery.replace(m.value, " ").replace(SPACES, " ").trim()
         return grams to cleaned
     }
 
-    private fun matchCountry(queryText: String, bundle: RatesAssetBundle): CountryMatch? {
+    private fun matchCountry(
+        queryText: String,
+        bundle: RatesAssetBundle,
+        hasRateContext: Boolean = false,
+    ): CountryMatch? {
         val trimmed = queryText.trim()
         if (trimmed.length < 2) return null
         val lowerFull = trimmed.lowercase()
         val collapsed = lowerFull.replace(NON_ALNUM, "")
+
+        // Guard Sri Lankan towns/estates that contain a foreign country/city name
+        if (!hasRateContext && SRI_LANKAN_PLACE_COUNTRY_EXCEPTIONS.any { collapsed == it || collapsed.contains(it) }) {
+            return null
+        }
+
+        // Check Sinhala / Tamil localized country names
+        for ((code, siName) in RatesEngine.COUNTRY_NAMES_SI) {
+            if (trimmed.contains(siName)) {
+                bundle.emsCountries.firstOrNull { it.code == code }?.let { return CountryMatch(it, siName, false) }
+            }
+        }
+        for ((code, taName) in RatesEngine.COUNTRY_NAMES_TA) {
+            if (trimmed.contains(taName)) {
+                bundle.emsCountries.firstOrNull { it.code == code }?.let { return CountryMatch(it, taName, false) }
+            }
+        }
+
+        if (hasRateContext) {
+            CONTEXTUAL_FOREIGN_CITY_ALIASES[collapsed]?.let { code ->
+                bundle.emsCountries.firstOrNull { it.code == code }?.let { return CountryMatch(it, trimmed, false) }
+            }
+        }
 
         COUNTRY_ALIASES[collapsed]?.let { code ->
             val country = bundle.emsCountries.firstOrNull { it.code == code }
@@ -374,11 +411,12 @@ object SmartSearchEngine {
             )
         }
 
-        // 2. International Country intent (matches web: Cheapest Air + EMS Express + Best Sea Mail!)
+        // 2. International Country intent (matches web: 250g default, Cheapest Air + EMS Express + Best Sea Mail!)
         if (bundle != null) {
-            val cm = matchCountry(cleaned.ifEmpty { trimmed }, bundle)
+            val hasRateContext = hasExplicitWeight || RATE_KEYWORD.containsMatchIn(lower) || INTL_KEYWORD.containsMatchIn(lower)
+            val cm = matchCountry(cleaned.ifEmpty { trimmed }, bundle, hasRateContext)
             if (cm != null) {
-                val w = overrideWeightGrams ?: parsedWeight ?: 500
+                val w = overrideWeightGrams ?: parsedWeight ?: 250
                 val wantsSea = SEA_WORD.containsMatchIn(lower)
                 val all = ratesEngine.calculateAllInternational(bundle, cm.country, w, false)
                 val valid = all.filter { it.available && it.result.error == null && !it.result.exceedsMaxWeight && it.result.totalCost > 0 }

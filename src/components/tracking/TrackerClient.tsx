@@ -277,6 +277,7 @@ export default function TrackerClient({ initialQuery = "" }: TrackerClientProps)
             const next = Array.from(map.values()).slice(0, MAX_HISTORY_ITEMS);
             try {
                 localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+                window.dispatchEvent(new CustomEvent("lpd:tracking-history-updated"));
             } catch {
                 // Ignore storage quota errors
             }
@@ -291,6 +292,7 @@ export default function TrackerClient({ initialQuery = "" }: TrackerClientProps)
             const next = prev.filter((item) => item.barcode !== barcode);
             try {
                 localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+                window.dispatchEvent(new CustomEvent("lpd:tracking-history-updated"));
             } catch {
                 // Ignore
             }
@@ -303,6 +305,7 @@ export default function TrackerClient({ initialQuery = "" }: TrackerClientProps)
         setHistory([]);
         try {
             localStorage.removeItem(HISTORY_STORAGE_KEY);
+            window.dispatchEvent(new CustomEvent("lpd:tracking-history-updated"));
         } catch {
             // Ignore
         }

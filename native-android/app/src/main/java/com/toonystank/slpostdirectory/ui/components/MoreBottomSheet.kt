@@ -1,5 +1,7 @@
 package com.toonystank.slpostdirectory.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,18 +24,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.Logout
+import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,28 +56,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.toonystank.slpostdirectory.BuildConfig
 import com.toonystank.slpostdirectory.data.AuthSessionState
+import com.toonystank.slpostdirectory.data.StaffStationDto
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MoreBottomSheet(
     totalOffices: Int,
     totalPlaces: Int = 66533,
     authSession: AuthSessionState = AuthSessionState(),
+    staffStation: StaffStationDto? = null,
     locale: String,
     themeMode: String,
     currency: String,
     lkrPerUsd: Double,
     apiBaseUrl: String,
     defaultApiBaseUrl: String,
+    isSyncingOffline: Boolean = false,
+    onSyncOfflineData: () -> Unit = {},
+    onOpenBrowse: () -> Unit = {},
+    onOpenRouting: () -> Unit = {},
+    onOpenNews: () -> Unit = {},
+    onOpenStaffStation: () -> Unit = {},
+    onClearStaffStation: () -> Unit = {},
     onOpenLogin: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onOpenAdmin: () -> Unit = {},
@@ -81,6 +104,7 @@ fun MoreBottomSheet(
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
@@ -88,6 +112,10 @@ fun MoreBottomSheet(
     var testMessage by remember { mutableStateOf<String?>(null) }
     var testOk by remember { mutableStateOf(true) }
     var testing by remember { mutableStateOf(false) }
+
+    fun openExternal(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -97,121 +125,14 @@ fun MoreBottomSheet(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(bottom = 30.dp),
+            contentPadding = PaddingValues(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
                 Text(strings.moreTitle, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             }
 
-            // 0. Style 1 Account & Control Desk Card
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF1E1915))
-                        .border(1.dp, Color(0xFF332B24), RoundedCornerShape(16.dp)),
-                ) {
-                    PostalStripeBar(type = "airmail", height = 5.dp)
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (authSession.isLoggedIn && authSession.user != null) {
-                            val u = authSession.user
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(colors.primary),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = u.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 16.sp,
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(u.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
-                                    Text(
-                                        text = "${u.email} · ${u.role.replace("_", " ")}",
-                                        color = Color(0xFFCFC4B4),
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { onDismiss(); onOpenProfile() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Color.White),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Outlined.Person, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Profile & Saved", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                if (authSession.isStaff) {
-                                    Button(
-                                        onClick = { onDismiss(); onOpenAdmin() },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5B700), contentColor = Color(0xFF1E1915)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(Icons.Outlined.AdminPanelSettings, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text("Admin Desk", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                    }
-                                }
-                            }
-                            Button(
-                                onClick = { onDismiss(); onSignOut() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color(0xFFFCA5A5)),
-                                border = BorderStroke(1.dp, Color(0xFFFCA5A5).copy(alpha = 0.35f)),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(38.dp),
-                            ) {
-                                Icon(Icons.Outlined.Logout, null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sign Out", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            Text(
-                                text = "ACCOUNT & CONTROL DESK",
-                                color = Color(0xFFF5B700),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "Sign in to sync saved post offices & villages, track edits, or open the Admin Panel.",
-                                color = Color(0xFFE5DBC9),
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                            )
-                            Button(
-                                onClick = { onDismiss(); onOpenLogin() },
-                                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(42.dp),
-                            ) {
-                                Icon(Icons.Outlined.Login, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sign In / Create Account", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 1. Offline Pack Status Card
+            // 1. Offline Pack + Live Sync Card (matches Web MoreSheet)
             item {
                 Column(
                     modifier = Modifier
@@ -220,17 +141,17 @@ fun MoreBottomSheet(
                         .background(colors.card)
                         .border(1.dp, colors.border, RoundedCornerShape(16.dp))
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("NATIVE OFFLINE PACK", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("OFFLINE & LIVE SYNC", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Outlined.CheckCircle, null, tint = colors.statusOpen, modifier = Modifier.size(14.dp))
-                            Text("Bundled in APK", color = colors.statusOpen, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Ready Offline", color = colors.statusOpen, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                     Text(
@@ -242,6 +163,22 @@ fun MoreBottomSheet(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    OutlinedButton(
+                        onClick = onSyncOfflineData,
+                        enabled = !isSyncingOffline,
+                        border = BorderStroke(1.dp, colors.border),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isSyncingOffline) "Syncing live data..." else "Sync Latest Offices & Tariffs",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
 
@@ -256,7 +193,6 @@ fun MoreBottomSheet(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Language
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(strings.language, color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Row(
@@ -280,7 +216,6 @@ fun MoreBottomSheet(
                         }
                     }
 
-                    // Appearance
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(strings.appearance, color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Row(
@@ -311,7 +246,6 @@ fun MoreBottomSheet(
                         }
                     }
 
-                    // Currency
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(strings.currency, color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -340,7 +274,205 @@ fun MoreBottomSheet(
                 }
             }
 
-            // 3. Configurable Backend API Server URL (for easy future hosting migration!)
+            // 3. Postal Staff Duty Station (when Mail Routing Beta enabled or already pinned)
+            if (authSession.user?.mailRoutingBetaEnabled == true || staffStation != null) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Outlined.LocationOn, null, tint = colors.primary, modifier = Modifier.size(16.dp))
+                                Text("POSTAL DUTY STATION", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = if (staffStation == null) "Set Station" else "Change",
+                                    color = colors.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable { onDismiss(); onOpenStaffStation() },
+                                )
+                                if (staffStation != null) {
+                                    Text(
+                                        text = "Clear",
+                                        color = colors.mutedForeground,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable { onClearStaffStation() },
+                                    )
+                                }
+                            }
+                        }
+                        if (staffStation != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.statusOpen.copy(alpha = 0.12f))
+                                    .border(1.dp, colors.statusOpen.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    text = staffStation.name + if (staffStation.shortCode.isNotBlank()) " [${staffStation.shortCode}]" else "",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                )
+                                Text(
+                                    text = listOf(staffStation.postalCode, staffStation.division, staffStation.rmsc)
+                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                    color = colors.mutedForeground,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Pin your duty post office for 1-tap dispatch routing and bag labels.",
+                                color = colors.mutedForeground,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Quick Links & Account Card (matching Web MoreSheet)
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.card)
+                        .border(1.dp, colors.border, RoundedCornerShape(16.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onDismiss(); onOpenBrowse() }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.FolderOpen, null, tint = colors.mutedForeground, modifier = Modifier.size(19.dp))
+                        Text("Browse Directory", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onDismiss(); onOpenRouting() }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Outlined.AltRoute, null, tint = colors.primary, modifier = Modifier.size(19.dp))
+                            Text("Post Routes / Mail Routing", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            text = "BETA",
+                            color = Color(0xFF9A6F00),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(colors.secondary.copy(alpha = 0.28f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onDismiss(); onOpenNews() }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.Newspaper, null, tint = colors.mutedForeground, modifier = Modifier.size(19.dp))
+                        Text("Postal News & Guides", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+
+                    if (authSession.isLoggedIn && authSession.user != null) {
+                        val u = authSession.user
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onDismiss(); onOpenProfile() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.primary),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(u.name.firstOrNull()?.uppercaseChar()?.toString() ?: "U", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(u.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Profile, Saved & Devices", color = colors.mutedForeground, fontSize = 11.5.sp)
+                            }
+                        }
+                        if (authSession.isStaff) {
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onDismiss(); onOpenAdmin() }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(Icons.Outlined.AdminPanelSettings, null, tint = colors.primary, modifier = Modifier.size(19.dp))
+                                Text("Mission Control (Admin Desk)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onDismiss(); onSignOut() }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.Logout, null, tint = colors.primary, modifier = Modifier.size(19.dp))
+                            Text("Sign Out", color = colors.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onDismiss(); onOpenLogin() }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.Login, null, tint = colors.primary, modifier = Modifier.size(19.dp))
+                            Text("Sign In / Create Account", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // 5. Configurable Backend API Server URL
             item {
                 Column(
                     modifier = Modifier
@@ -353,7 +485,7 @@ fun MoreBottomSheet(
                 ) {
                     Text(strings.serverConfig, color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "Used for live COD/SLP/UPU tracking, RSS news, and LKR/USD rates. Change anytime when migrating hosting.",
+                        text = "Used for live tracking, news, sync, and account sessions.",
                         color = colors.mutedForeground,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
@@ -363,7 +495,7 @@ fun MoreBottomSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.background)
-                            .border(1.5.dp, colors.frame, RoundedCornerShape(10.dp))
+                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                     ) {
                         BasicTextField(
@@ -390,9 +522,7 @@ fun MoreBottomSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.primaryForeground),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Save", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
+                        ) { Text("Save", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
                         Button(
                             onClick = {
                                 testing = true
@@ -408,9 +538,7 @@ fun MoreBottomSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = colors.background, contentColor = colors.foreground),
                             border = BorderStroke(1.dp, colors.border),
                             shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Text("Test", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
+                        ) { Text("Test", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
                         Button(
                             onClick = {
                                 onResetApiBaseUrl()
@@ -421,9 +549,7 @@ fun MoreBottomSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = colors.background, contentColor = colors.mutedForeground),
                             border = BorderStroke(1.dp, colors.border),
                             shape = RoundedCornerShape(10.dp),
-                        ) {
-                            Text("Reset", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
+                        ) { Text("Reset", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
                     }
                     if (!testMessage.isNullOrBlank()) {
                         Text(
@@ -437,8 +563,9 @@ fun MoreBottomSheet(
                 }
             }
 
-            // 4. About Card with Airmail Stripe
+            // 6. About & Legal Links Card (matches Web MoreSheet + Play Store compliance)
             item {
+                val base = apiBaseUrl.trimEnd('/')
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -447,11 +574,31 @@ fun MoreBottomSheet(
                         .border(1.dp, colors.border, RoundedCornerShape(16.dp)),
                 ) {
                     PostalStripeBar(type = "airmail", height = 6.dp)
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(strings.aboutTitle, color = colors.foreground, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                         Text(strings.disclaimer, color = colors.mutedForeground, fontSize = 12.sp, lineHeight = 17.sp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "GitHub" to "https://github.com/toonystank/sl-post-directory",
+                                "About & Contact" to "$base/about",
+                                "Privacy Policy" to "$base/privacy",
+                                "Terms of Use" to "$base/terms",
+                            ).forEach { (label, url) ->
+                                Text(
+                                    text = label,
+                                    color = colors.foreground,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = TextDecoration.Underline,
+                                    modifier = Modifier.clickable { openExternal(url) },
+                                )
+                            }
+                        }
                         Text(
-                            text = "Lanka Post Native Android v2.0",
+                            text = "Lanka Post Android v${BuildConfig.VERSION_NAME}",
                             color = colors.mutedForeground,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.5.sp,

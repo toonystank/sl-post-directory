@@ -13,7 +13,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: csrf.error }, { status: 403 });
     }
 
-    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"]);
+    const auth = await requireRole(["SUPER_ADMIN", "ADMIN"], req);
     if (!auth.ok) {
         return auth.response;
     }

@@ -25,10 +25,19 @@ class AppPreferences(context: Context) {
     fun setCurrency(currency: String) = prefs.edit().putString(KEY_CURRENCY, currency).apply()
 
     fun getLkrPerUsd(): Double =
-        prefs.getFloat(KEY_LKR_PER_USD, 300.0f).toDouble().coerceIn(100.0, 2000.0)
+        prefs.getFloat(KEY_LKR_PER_USD, DEFAULT_LKR_PER_USD).toDouble().coerceIn(100.0, 2000.0)
 
-    fun setLkrPerUsd(rate: Double) =
-        prefs.edit().putFloat(KEY_LKR_PER_USD, rate.toFloat()).apply()
+    fun setLkrPerUsd(rate: Double) {
+        prefs.edit()
+            .putFloat(KEY_LKR_PER_USD, rate.toFloat())
+            .putLong(KEY_LKR_PER_USD_TS, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun isExchangeRateFresh(ttlMs: Long = 6 * 60 * 60_000L): Boolean {
+        val ts = prefs.getLong(KEY_LKR_PER_USD_TS, 0L)
+        return ts > 0L && (System.currentTimeMillis() - ts) < ttlMs
+    }
 
     fun getDefaultApiBaseUrl(): String = BuildConfig.API_BASE_URL.trim().trimEnd('/')
 
@@ -55,6 +64,46 @@ class AppPreferences(context: Context) {
     fun resetApiBaseUrl(): String {
         prefs.edit().remove(KEY_API_BASE_URL).apply()
         return getDefaultApiBaseUrl()
+    }
+
+    fun getOfficeIndexEtag(): String? = prefs.getString(KEY_OFFICE_ETAG, null)
+    fun setOfficeIndexSync(etag: String?, count: Int) {
+        prefs.edit()
+            .putString(KEY_OFFICE_ETAG, etag)
+            .putInt(KEY_OFFICE_SYNC_COUNT, count)
+            .putLong(KEY_OFFICE_SYNC_TS, System.currentTimeMillis())
+            .apply()
+    }
+    fun getLastOfficeSyncTime(): Long = prefs.getLong(KEY_OFFICE_SYNC_TS, 0L)
+
+    fun getCachedRateConfigJson(): String? = prefs.getString(KEY_RATE_CONFIG_JSON, null)
+    fun setCachedRateConfigJson(raw: String) {
+        prefs.edit()
+            .putString(KEY_RATE_CONFIG_JSON, raw)
+            .putLong(KEY_RATE_CONFIG_TS, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getCachedNewsJson(locale: String): String? = prefs.getString("${KEY_NEWS_JSON_PREFIX}_$locale", null)
+    fun setCachedNewsJson(locale: String, raw: String) {
+        prefs.edit()
+            .putString("${KEY_NEWS_JSON_PREFIX}_$locale", raw)
+            .apply()
+    }
+
+    fun getStaffStation(): StaffStationDto? {
+        val raw = prefs.getString(KEY_STAFF_STATION, null) ?: return null
+        return runCatching { json.decodeFromString<StaffStationDto>(raw) }.getOrNull()
+    }
+
+    fun setStaffStation(station: StaffStationDto?) {
+        if (station == null) {
+            prefs.edit().remove(KEY_STAFF_STATION).apply()
+        } else {
+            runCatching {
+                prefs.edit().putString(KEY_STAFF_STATION, json.encodeToString(station)).apply()
+            }
+        }
     }
 
     fun getTrackingHistory(): List<TrackingHistoryEntry> {
@@ -91,11 +140,20 @@ class AppPreferences(context: Context) {
     }
 
     companion object {
+        const val DEFAULT_LKR_PER_USD = 333.0f
         private const val KEY_THEME = "theme_mode"
         private const val KEY_LOCALE = "locale"
         private const val KEY_CURRENCY = "currency"
         private const val KEY_LKR_PER_USD = "lkr_per_usd"
+        private const val KEY_LKR_PER_USD_TS = "lkr_per_usd_ts"
         private const val KEY_API_BASE_URL = "api_base_url"
+        private const val KEY_OFFICE_ETAG = "office_index_etag"
+        private const val KEY_OFFICE_SYNC_COUNT = "office_sync_count"
+        private const val KEY_OFFICE_SYNC_TS = "office_sync_ts"
+        private const val KEY_RATE_CONFIG_JSON = "rate_config_vars_v1"
+        private const val KEY_RATE_CONFIG_TS = "rate_config_ts_v1"
+        private const val KEY_NEWS_JSON_PREFIX = "news_cache_v1"
+        private const val KEY_STAFF_STATION = "staff_station_v1"
         private const val KEY_TRACKING_HISTORY = "tracking_history_v1"
         private const val KEY_SEARCH_HISTORY = "search_history_v1"
     }

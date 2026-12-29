@@ -254,7 +254,7 @@ export default function AdminPlacesManager({ canEdit, stats }: AdminPlacesManage
                 </div>
             </header>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
                     <p className="text-xs font-semibold text-muted-foreground">Total Places</p>
                     <p className="font-heading text-2xl font-extrabold mt-1">
@@ -633,7 +633,7 @@ export default function AdminPlacesManager({ canEdit, stats }: AdminPlacesManage
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
                                     Place Type
@@ -641,7 +641,7 @@ export default function AdminPlacesManager({ canEdit, stats }: AdminPlacesManage
                                 <select
                                     value={editType}
                                     onChange={(e) => setEditType(e.target.value)}
-                                    className="w-full h-10 rounded-xl border border-input bg-background px-2.5 text-xs"
+                                    className="w-full h-11 rounded-xl border border-input bg-background px-2.5 text-base sm:text-xs"
                                 >
                                     {PLACE_TYPES.map((t) => (
                                         <option key={t} value={t}>

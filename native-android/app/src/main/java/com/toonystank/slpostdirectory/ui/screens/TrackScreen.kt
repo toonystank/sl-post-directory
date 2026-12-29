@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -41,6 +45,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -95,6 +101,7 @@ import kotlinx.coroutines.launch
 
 private data class SampleTrackCode(val code: String, val tag: String, val color: Color)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrackScreen(
     trackingApi: TrackingApiClient,
@@ -102,6 +109,7 @@ fun TrackScreen(
     history: List<TrackingHistoryEntry>,
     initialQuery: String?,
     onSaveResultsToHistory: (List<UnifiedTrackingResult>) -> Unit,
+    onDeleteHistoryItem: (String) -> Unit = {},
     onClearHistory: () -> Unit,
     onOpenScanner: () -> Unit,
     onOpenOffice: (PostOfficeRecord) -> Unit,
@@ -287,29 +295,50 @@ fun TrackScreen(
         contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // 1. Crest + Title + Server Health Pill
+        // 1. Crest + Title + Honest Server Health Pill (compact once results exist!)
         item(key = "track_header") {
+            val h = health
+            val degraded = remember(h) {
+                if (h == null) emptyList()
+                else buildList {
+                    if (!h.codOk || h.codSlow) add("COD")
+                    if (!h.slpOk || h.slpSlow) add("SLP")
+                    if (!h.upuOk || h.upuSlow) add("UPU")
+                }
+            }
+            val dotColor = when {
+                h == null -> colors.mutedForeground
+                degraded.isEmpty() -> colors.statusOpen
+                else -> colors.secondary
+            }
+            val statusText = when {
+                h == null -> "Checking carrier server status..."
+                degraded.isEmpty() -> "COD · SLP · UPU tracking online"
+                else -> "${degraded.joinToString(", ")} server slow / degraded"
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BrutalistCard(
-                    cornerRadius = 12.dp,
-                    shadowOffset = 2.dp,
-                    modifier = Modifier.width(50.dp),
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                        PillarBoxArt(width = 28.dp)
+                if (results.isEmpty() && activeCaptchaService == null) {
+                    BrutalistCard(
+                        cornerRadius = 12.dp,
+                        shadowOffset = 2.dp,
+                        modifier = Modifier.width(50.dp),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                            PillarBoxArt(width = 28.dp)
+                        }
                     }
+                    Text(
+                        text = strings.trackTitle,
+                        color = colors.foreground,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
                 }
-                Text(
-                    text = strings.trackTitle,
-                    color = colors.foreground,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                val allOk = health == null || (health!!.codOk && health!!.slpOk && health!!.upuOk)
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -323,10 +352,10 @@ fun TrackScreen(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (allOk) colors.statusOpen else colors.secondary),
+                            .background(dotColor),
                     )
                     Text(
-                        text = if (allOk) "COD · SLP · UPU tracking online" else "Some SL Post servers are slow",
+                        text = statusText,
                         color = colors.mutedForeground,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.5.sp,
@@ -715,7 +744,38 @@ fun TrackScreen(
             }
         }
 
-        // 4. Live Tracking Result Cards
+        // 4. Bulk Summary Strip + Live Tracking Result Cards
+        if (results.size > 1) {
+            item(key = "bulk_summary") {
+                val deliveredCnt = results.count { it.statusCategory == "delivered" || it.statusCategory == "settled" }
+                val transitCnt = results.size - deliveredCnt
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.secondary.copy(alpha = 0.22f))
+                        .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${results.size} Parcels Tracked",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        color = colors.foreground,
+                    )
+                    Text(
+                        text = "$deliveredCnt delivered · $transitCnt active",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primary,
+                    )
+                }
+            }
+        }
+
         items(results, key = { "res_${it.barcode}" }) { res ->
             TrackingResultCardView(
                 result = res,
@@ -803,21 +863,33 @@ fun TrackScreen(
                         Text(entry.barcode, color = colors.foreground, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         Text("${entry.service.uppercase()} · ${entry.statusLabel}", color = colors.mutedForeground, fontSize = 11.5.sp)
                     }
-                    Text(
-                        text = "Refresh",
-                        color = colors.primary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.primary.copy(alpha = 0.1f))
-                            .clickable {
-                                input = entry.barcode
-                                runTracking(entry.barcode)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Refresh",
+                            color = colors.primary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.primary.copy(alpha = 0.1f))
+                                .clickable {
+                                    input = entry.barcode
+                                    runTracking(entry.barcode)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Remove",
+                            tint = colors.mutedForeground,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable { onDeleteHistoryItem(entry.barcode) }
+                                .padding(3.dp),
+                        )
+                    }
                 }
             }
         }
@@ -982,16 +1054,39 @@ private fun TrackingResultCardView(
                     }
                 }
 
-                // Key Office & Date Summary
+                // Key Office, UPU Route & Date Summary
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (!result.originCountry.isNullOrBlank() || !result.destinationCountry.isNullOrBlank()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Route", color = colors.mutedForeground, fontSize = 12.sp)
+                            Text(
+                                text = "${result.originCountry ?: "Origin"} → ${result.destinationCountry ?: "Destination"}",
+                                color = colors.foreground,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    result.mailClass?.takeIf { it.isNotBlank() }?.let { mc ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Mail Class", color = colors.mutedForeground, fontSize = 12.sp)
+                            Text(mc, color = colors.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    result.deliveryEstimate?.takeIf { it.isNotBlank() }?.let { est ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Estimated Delivery", color = colors.mutedForeground, fontSize = 12.sp)
+                            Text(est, color = colors.statusOpen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     result.acceptingOffice?.takeIf { it.isNotBlank() }?.let { officeName ->
-                        TrackMetaRow("Accepted At", "$officeName${result.dateAccepted?.let { " · $it" } ?: ""}", officeName, officeRepo, onOpenOffice)
+                        TrackMetaRow("Accepted At", "$officeName${result.dateAccepted?.let { " · $it" } ?: ""}", result.acceptingOfficeQuery ?: officeName, officeRepo, onOpenOffice)
                     }
                     result.deliveryOffice?.takeIf { it.isNotBlank() }?.let { officeName ->
-                        TrackMetaRow("Delivery Office", "$officeName${result.receivedDate?.let { " · $it" } ?: ""}", officeName, officeRepo, onOpenOffice)
+                        TrackMetaRow("Delivery Office", "$officeName${result.receivedDate?.let { " · $it" } ?: ""}", result.deliveryOfficeQuery ?: officeName, officeRepo, onOpenOffice)
                     }
                     result.settledOffice?.takeIf { it.isNotBlank() }?.let { officeName ->
-                        TrackMetaRow("Settled At", "$officeName${result.settledDate?.let { " · $it" } ?: ""}", officeName, officeRepo, onOpenOffice)
+                        TrackMetaRow("Settled At", "$officeName${result.settledDate?.let { " · $it" } ?: ""}", result.settledOfficeQuery ?: officeName, officeRepo, onOpenOffice)
                     }
                     result.extraFields.forEach { ef ->
                         if (ef.value.isNotBlank()) {
@@ -1003,24 +1098,58 @@ private fun TrackingResultCardView(
                     }
                 }
 
-                // Timeline Events (for SLP / UPU)
+                // Carrier / Customs Notices
+                if (result.notices.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.secondary.copy(alpha = 0.16f))
+                            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        result.notices.forEach { note ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                                Icon(Icons.Outlined.Info, null, tint = colors.primary, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+                                Text(note, color = colors.foreground, fontSize = 11.5.sp, lineHeight = 16.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Full Timeline Events (NEWEST FIRST — reversed from chronological API order, no 12-item cap!)
                 if (result.events.isNotEmpty()) {
+                    val newestFirst = remember(result.events) { result.events.reversed() }
                     HorizontalDivider(color = colors.border)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        result.events.take(12).forEachIndexed { idx, ev ->
+                    Text(
+                        text = "TRACKING TIMELINE (${newestFirst.size} EVENTS)",
+                        color = colors.mutedForeground,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        newestFirst.forEachIndexed { idx, ev ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Box(
                                     modifier = Modifier
                                         .padding(top = 4.dp)
-                                        .size(9.dp)
+                                        .size(if (idx == 0) 10.dp else 8.dp)
                                         .clip(CircleShape)
-                                        .background(if (idx == 0) accentColor else colors.mutedForeground),
+                                        .background(if (idx == 0) accentColor else colors.mutedForeground.copy(alpha = 0.65f)),
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Text(ev.dateTime, color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
-                                    Text(ev.title, color = colors.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = ev.title,
+                                        color = colors.foreground,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (idx == 0) FontWeight.ExtraBold else FontWeight.Bold,
+                                    )
+                                    val hint = ev.officeQuery?.takeIf { it.isNotBlank() } ?: ev.location
                                     if (ev.location.isNotBlank()) {
-                                        val matchedOffice = remember(ev.location) { officeRepo.findByNameHint(ev.location) }
+                                        val matchedOffice = remember(hint) { officeRepo.findByNameHint(hint) }
                                         Text(
                                             text = ev.location,
                                             color = if (matchedOffice != null) colors.primary else colors.mutedForeground,
@@ -1029,15 +1158,18 @@ private fun TrackingResultCardView(
                                             modifier = if (matchedOffice != null) Modifier.clickable { onOpenOffice(matchedOffice) } else Modifier,
                                         )
                                     }
+                                    if (ev.remarks.isNotBlank()) {
+                                        Text(ev.remarks, color = colors.mutedForeground, fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Copy & Share Row
+                // Copy Barcode · Copy Link · Share · UPU Portal Row
                 HorizontalDivider(color = colors.border)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -1054,8 +1186,8 @@ private fun TrackingResultCardView(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Outlined.ContentCopy, null, tint = colors.foreground, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Copy Barcode", color = colors.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy ID", color = colors.foreground, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                     Row(
                         modifier = Modifier
@@ -1064,19 +1196,62 @@ private fun TrackingResultCardView(
                             .background(colors.background)
                             .border(1.dp, colors.border, RoundedCornerShape(8.dp))
                             .clickable {
-                                val msg = "Parcel ${result.barcode} (${result.service.uppercase()}): ${result.statusLabel}"
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, msg)
-                                }, "Share status"))
+                                val link = "https://lankapost.lk/track/${result.barcode}"
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Tracking Link", link))
+                                Toast.makeText(context, "Copied tracking link!", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Link, null, tint = colors.foreground, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy Link", color = colors.foreground, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.background)
+                            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                            .clickable {
+                                val msg = "Parcel ${result.barcode} (${result.service.uppercase()}): ${result.statusLabel}\nhttps://lankapost.lk/track/${result.barcode}"
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, msg)
+                                    }, "Share status"))
+                                }
                             }
                             .padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Outlined.Share, null, tint = colors.foreground, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Share", color = colors.foreground, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (result.service == "upu") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.airBlue.copy(alpha = 0.10f))
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BarcodeClassifier.getUpuTrackingUrl(result.barcode))))
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.airBlue, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("Share Status", color = colors.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Open Official UPU Global Portal", color = colors.airBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

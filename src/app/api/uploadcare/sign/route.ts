@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRole } from "@/lib/auth-guard";
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 import { verifySameOrigin } from "@/lib/csrf";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp, rateLimitHeaders, rateLimiters } from "@/lib/rate-limiter";
@@ -48,7 +48,7 @@ export async function POST(req: Request) {
         const signed = secretKey ? createUploadcareSignature(secretKey, 120) : null;
 
         if (scope === "admin") {
-            const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"]);
+            const auth = await requireRole(["SUPER_ADMIN", "ADMIN", "MODERATOR"], req);
             if (!auth.ok) {
                 return auth.response;
             }
@@ -64,14 +64,17 @@ export async function POST(req: Request) {
             );
         }
 
-        // Community photo upload scope requires officeId + Turnstile verification
+        // Community photo upload scope requires officeId + either authenticated account or Turnstile
         if (!officeId) {
             return NextResponse.json({ error: "Office ID is required" }, { status: 400, headers: rlHeaders });
         }
 
-        const captcha = await verifyTurnstile(turnstileToken);
-        if (!captcha.ok) {
-            return NextResponse.json({ error: captcha.error }, { status: captcha.status, headers: rlHeaders });
+        const auth = await requireRole(ALL_AUTH_ROLES, req);
+        if (!auth.ok) {
+            const captcha = await verifyTurnstile(turnstileToken);
+            if (!captcha.ok) {
+                return NextResponse.json({ error: captcha.error }, { status: captcha.status, headers: rlHeaders });
+            }
         }
 
         if (hasDatabaseUrl) {

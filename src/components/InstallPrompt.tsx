@@ -50,80 +50,85 @@ export function InstallPrompt() {
 
     return (
         <>
-            {/* 1. Offline Status Indicator */}
-            {!isOnline && !offlineDismissed && (
-                <div
-                    role="status"
-                    aria-live="polite"
-                    data-testid="pwa-offline-indicator"
-                    className="fixed left-3 bottom-tabbar mb-2 z-[75] md:left-4 md:bottom-4 md:mb-0 inline-flex items-center gap-2 rounded-md border-2 border-foreground bg-secondary pl-3 pr-2 py-1.5 text-xs font-bold text-secondary-foreground shadow-[3px_3px_0_0_hsl(var(--foreground))]"
-                >
-                    <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{t("offlineMode")}</span>
-                    <button
-                        type="button"
-                        onClick={() => setOfflineDismissed(true)}
-                        className="tap rounded-full p-0.5 hover:bg-foreground/10"
-                        aria-label="Dismiss offline notice"
-                    >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                </div>
-            )}
-
-            {/* 2. Update Available Banner */}
-            {updateAvailable && (
-                <div
-                    role="status"
-                    aria-live="polite"
-                    data-testid="pwa-update-banner"
-                    className="fixed right-3 bottom-tabbar mb-2 z-[75] md:right-4 md:bottom-4 md:mb-0 flex items-center gap-3 rounded-lg border-2 border-foreground bg-card px-3.5 py-2.5 text-sm shadow-[4px_4px_0_0_hsl(var(--foreground))]"
-                >
-                    <RefreshCw className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                    <div className="min-w-0">
-                        <p className="font-heading text-xs font-extrabold leading-tight">{t("updateTitle")}</p>
-                        <p className="text-xs text-muted-foreground">{t("updateBody")}</p>
-                    </div>
-                    <Button size="sm" onClick={applyUpdate} className="shrink-0 h-8 px-3 text-xs">
-                        {t("updateAction")}
-                    </Button>
-                </div>
-            )}
-
-            {/* 3. Dwell-Gated Floating Install Prompt (Chromium / Android / Desktop) */}
-            {showNativeBanner && (
-                <div
-                    role="dialog"
-                    aria-label={t("title")}
-                    data-testid="pwa-install-banner"
-                    className="fixed left-3 right-3 bottom-tabbar mb-3 z-[70] md:left-auto md:right-6 md:bottom-6 md:mb-0 md:w-[370px] rounded-lg border-2 border-foreground bg-card p-4 shadow-[4px_4px_0_0_hsl(var(--foreground))] animate-in slide-in-from-bottom-5 fade-in duration-300"
-                >
-                    <div className="flex items-start gap-3">
-                        <StampMark size={40} />
-                        <div className="flex-1 min-w-0">
-                            <h3 className="font-heading text-base font-extrabold leading-tight [font-stretch:85%]">
-                                {t("title")}
-                            </h3>
-                            <p className="mt-0.5 text-sm text-muted-foreground">{t("body")}</p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={dismissBanner}
-                            className="tap -mr-1 -mt-1 rounded-full p-1.5 text-muted-foreground hover:bg-muted"
-                            aria-label={t("notNow")}
+            {/* Stacked floating PWA notices so Offline, Update & Install never collide on phones */}
+            {((!isOnline && !offlineDismissed) || updateAvailable || showNativeBanner) && (
+                <div className="fixed inset-x-3 bottom-tabbar mb-2 z-[75] md:inset-x-auto md:right-6 md:bottom-6 md:mb-0 md:w-[370px] flex flex-col gap-2 pointer-events-none">
+                    {/* 1. Offline Status Indicator */}
+                    {!isOnline && !offlineDismissed && (
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            data-testid="pwa-offline-indicator"
+                            className="pointer-events-auto self-start md:self-end inline-flex items-center gap-2 rounded-md border-2 border-foreground bg-secondary pl-3 pr-2 py-1.5 text-xs font-bold text-secondary-foreground shadow-[3px_3px_0_0_hsl(var(--foreground))]"
                         >
-                            <X className="h-4 w-4" />
-                        </button>
-                    </div>
-                    <div className="mt-3 flex gap-2">
-                        <Button variant="outline" className="flex-1" onClick={dismissBanner}>
-                            {t("notNow")}
-                        </Button>
-                        <Button className="flex-1 gap-1.5" onClick={() => void triggerInstall()}>
-                            <Download className="h-4 w-4" aria-hidden="true" />
-                            <span>{t("install")}</span>
-                        </Button>
-                    </div>
+                            <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>{t("offlineMode")}</span>
+                            <button
+                                type="button"
+                                onClick={() => setOfflineDismissed(true)}
+                                className="tap rounded-full p-0.5 hover:bg-foreground/10"
+                                aria-label="Dismiss offline notice"
+                            >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                        </div>
+                    )}
+
+                    {/* 2. Update Available Banner */}
+                    {updateAvailable && (
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            data-testid="pwa-update-banner"
+                            className="pointer-events-auto flex items-center gap-3 rounded-lg border-2 border-foreground bg-card px-3.5 py-2.5 text-sm shadow-[4px_4px_0_0_hsl(var(--foreground))]"
+                        >
+                            <RefreshCw className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                                <p className="font-heading text-xs font-extrabold leading-tight">{t("updateTitle")}</p>
+                                <p className="text-xs text-muted-foreground">{t("updateBody")}</p>
+                            </div>
+                            <Button size="sm" onClick={applyUpdate} className="shrink-0 h-8 px-3 text-xs">
+                                {t("updateAction")}
+                            </Button>
+                        </div>
+                    )}
+
+                    {/* 3. Dwell-Gated Floating Install Prompt (Chromium / Android / Desktop) */}
+                    {showNativeBanner && (
+                        <div
+                            role="dialog"
+                            aria-label={t("title")}
+                            data-testid="pwa-install-banner"
+                            className="pointer-events-auto rounded-lg border-2 border-foreground bg-card p-4 shadow-[4px_4px_0_0_hsl(var(--foreground))] animate-in slide-in-from-bottom-5 fade-in duration-300"
+                        >
+                            <div className="flex items-start gap-3">
+                                <StampMark size={40} />
+                                <div className="flex-1 min-w-0">
+                                    <h3 className="font-heading text-base font-extrabold leading-tight [font-stretch:85%]">
+                                        {t("title")}
+                                    </h3>
+                                    <p className="mt-0.5 text-sm text-muted-foreground">{t("body")}</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={dismissBanner}
+                                    className="tap -mr-1 -mt-1 rounded-full p-1.5 text-muted-foreground hover:bg-muted"
+                                    aria-label={t("notNow")}
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+                            <div className="mt-3 flex gap-2">
+                                <Button variant="outline" className="flex-1" onClick={dismissBanner}>
+                                    {t("notNow")}
+                                </Button>
+                                <Button className="flex-1 gap-1.5" onClick={() => void triggerInstall()}>
+                                    <Download className="h-4 w-4" aria-hidden="true" />
+                                    <span>{t("install")}</span>
+                                </Button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
 

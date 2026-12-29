@@ -43,10 +43,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.HighlightOff
 import androidx.compose.material.icons.outlined.Info
@@ -56,13 +58,18 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +93,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.toonystank.slpostdirectory.data.AdminApiClient
 import com.toonystank.slpostdirectory.data.HolidaysEngine
 import com.toonystank.slpostdirectory.data.NearbyOfficeHit
 import com.toonystank.slpostdirectory.data.OfficeRepository
@@ -112,6 +120,8 @@ private val NON_PHONE_REGEX = Regex("[^0-9+]")
 fun BrowseScreen(
     officeRepo: OfficeRepository,
     placeRepo: PlaceRepository? = null,
+    apiClient: AdminApiClient? = null,
+    isLoggedIn: Boolean = false,
     officesLoaded: Boolean,
     placesLoaded: Boolean = false,
     initialQuery: String,
@@ -120,6 +130,7 @@ fun BrowseScreen(
     initialOpenNearMe: Boolean = false,
     onOpenOffice: (PostOfficeRecord) -> Unit,
     onOpenPlace: (PlaceRecord) -> Unit = {},
+    onOpenLogin: () -> Unit = {},
     onConsumeInitialFilters: () -> Unit,
 ) {
     val colors = LocalLankaPostColors.current
@@ -134,34 +145,34 @@ fun BrowseScreen(
     var activeType by remember { mutableStateOf<String?>(null) }
     var deliveryFilter by remember { mutableStateOf<String?>(null) } // "yes" | "no" | null
     var only24Hour by remember { mutableStateOf(initialOnly24Hour) }
+    var activeServiceTag by remember { mutableStateOf<String?>(null) }
     var pageLimit by remember { mutableIntStateOf(60) }
     var showFiltersSheet by remember { mutableStateOf(false) }
+    var addOfficeDialogOpen by remember { mutableStateOf(false) }
 
     // 66,533 Villages & Offline GPS Near Me state
     var matchedPlaces by remember { mutableStateOf<List<PlaceRecord>>(emptyList()) }
     var selectedPlaceIndex by remember { mutableIntStateOf(0) }
     var nearMeActive by remember { mutableStateOf(false) }
+    var nearMeLoading by remember { mutableStateOf(false) }
     var nearMeHits by remember { mutableStateOf<List<NearbyOfficeHit>>(emptyList()) }
 
     @SuppressLint("MissingPermission")
     fun triggerNearMeGps() {
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-        var best: Location? = null
-        if (lm != null) {
-            for (p in providers) {
-                val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
-                if (best == null || loc.accuracy < best.accuracy) best = loc
-            }
-        }
-        if (best == null) {
-            Toast.makeText(context, "Enable GPS / Location to find nearest post offices", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val lat = best.latitude
-        val lon = best.longitude
+        nearMeLoading = true
         scope.launch {
-            val hits = placeRepo?.findNearestOffices(lat, lon, officeRepo.getCachedOfficesSync(), limit = 10)
+            val best = fetchFreshPhoneLocation(context)
+            nearMeLoading = false
+            if (best == null) {
+                Toast.makeText(context, "Enable GPS / Location to find nearest post offices", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val lat = best.latitude
+            val lon = best.longitude
+            if (lat < 5.5 || lat > 10.1 || lon < 79.3 || lon > 82.2) {
+                Toast.makeText(context, "Current GPS fix appears outside Sri Lanka", Toast.LENGTH_LONG).show()
+            }
+            val hits = placeRepo?.findNearestOffices(lat, lon, officeRepo.getCachedOfficesSync(), limit = 12)
                 ?: emptyList()
             nearMeHits = hits
             nearMeActive = hits.isNotEmpty()
@@ -222,7 +233,7 @@ fun BrowseScreen(
     // Run 4,036-office search asynchronously on Dispatchers.Default (0 main-thread stalls while typing!)
     // Skip debounce on initial mount so navigating from Home never flashes an empty state.
     LaunchedEffect(
-        officesLoaded, placesLoaded, query, searchMode, activeLetter, activeDivision, activeType, deliveryFilter, only24Hour, pageLimit,
+        officesLoaded, placesLoaded, query, searchMode, activeLetter, activeDivision, activeType, deliveryFilter, only24Hour, activeServiceTag, pageLimit,
     ) {
         if (!officesLoaded) {
             results = emptyList()
@@ -246,6 +257,7 @@ fun BrowseScreen(
             officeType = activeType,
             deliveryFilter = deliveryFilter,
             only24Hour = only24Hour,
+            serviceTag = activeServiceTag,
             limit = pageLimit,
         )
         results = searchRes.offices
@@ -277,7 +289,7 @@ fun BrowseScreen(
         (results.isEmpty() || (officeTopScore < 650 && placeTopScore >= 700))
 
     val activeFilterCount = listOfNotNull(
-        activeLetter, activeDivision, activeType, deliveryFilter, if (only24Hour) "24h" else null,
+        activeLetter, activeDivision, activeType, deliveryFilter, if (only24Hour) "24h" else null, activeServiceTag,
     ).size
 
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
@@ -286,8 +298,22 @@ fun BrowseScreen(
     val listState = rememberLazyListState()
     val onCallPhone = remember(context) {
         { phone: String ->
-            val clean = phone.replace(NON_PHONE_REGEX, "")
-            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")))
+            val firstPhone = phone.split("/", ",").firstOrNull().orEmpty()
+            val clean = firstPhone.replace(NON_PHONE_REGEX, "")
+            if (clean.isNotBlank()) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))) }
+            }
+        }
+    }
+    val onOpenDirections = remember(context) {
+        { office: PostOfficeRecord ->
+            val uri = if (office.latitude != null && office.longitude != null) {
+                Uri.parse("geo:0,0?q=${office.latitude},${office.longitude}(${Uri.encode(office.name)})")
+            } else {
+                Uri.parse("geo:0,0?q=${Uri.encode("${office.name} Post Office ${office.division} Sri Lanka")}")
+            }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                .onFailure { Toast.makeText(context, "No maps app installed", Toast.LENGTH_SHORT).show() }
         }
     }
 
@@ -472,9 +498,50 @@ fun BrowseScreen(
                                 activeType = null
                                 deliveryFilter = null
                                 only24Hour = false
+                                activeServiceTag = null
                                 pageLimit = 60
                             },
                         )
+                    } else if (apiClient != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(colors.secondary.copy(alpha = 0.24f))
+                                .border(1.dp, colors.border, RoundedCornerShape(7.dp))
+                                .clickable {
+                                    if (isLoggedIn) addOfficeDialogOpen = true else onOpenLogin()
+                                }
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Outlined.Add, null, tint = colors.foreground, modifier = Modifier.size(12.dp))
+                            Text("Add Office", color = colors.foreground, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+
+            // Visible Removable Active Filter Chips Row
+            if (activeDivision != null || activeType != null || deliveryFilter != null || only24Hour || activeServiceTag != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    activeDivision?.let { div ->
+                        RemovableFilterChip("Division: $div") { activeDivision = null }
+                    }
+                    activeType?.let { t ->
+                        RemovableFilterChip(t) { activeType = null }
+                    }
+                    deliveryFilter?.let { d ->
+                        RemovableFilterChip(if (d == "yes") strings.deliveryShort else strings.nonDeliveryShort) { deliveryFilter = null }
+                    }
+                    if (only24Hour) {
+                        RemovableFilterChip("24-Hour Only") { only24Hour = false }
+                    }
+                    activeServiceTag?.let { s ->
+                        RemovableFilterChip("Service: $s") { activeServiceTag = null }
                     }
                 }
             }
@@ -1010,13 +1077,30 @@ fun BrowseScreen(
             }
         } else if (results.isEmpty() && !isSearching) {
             Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Nothing in the mailbag", color = colors.foreground, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         "No post office matches that filter. Try clearing your search or filters.",
                         color = colors.mutedForeground,
                         fontSize = 13.sp,
                     )
+                    Button(
+                        onClick = {
+                            query = ""
+                            activeLetter = null
+                            activeDivision = null
+                            activeType = null
+                            deliveryFilter = null
+                            only24Hour = false
+                            activeServiceTag = null
+                            nearMeActive = false
+                            pageLimit = 60
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.primaryForeground),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Reset All Filters", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         } else {
@@ -1151,6 +1235,7 @@ fun BrowseScreen(
                                         officeRepo = officeRepo,
                                         onOpenOffice = onOpenOffice,
                                         onCallPhone = onCallPhone,
+                                        onDirections = { onOpenDirections(office) },
                                     )
                                 }
                             }
@@ -1164,6 +1249,7 @@ fun BrowseScreen(
                             officeRepo = officeRepo,
                             onOpenOffice = onOpenOffice,
                             onCallPhone = onCallPhone,
+                            onDirections = { onOpenDirections(office) },
                         )
                     }
                 }
@@ -1218,8 +1304,51 @@ fun BrowseScreen(
                                 activeType = null
                                 deliveryFilter = null
                                 only24Hour = false
+                                activeServiceTag = null
                             },
                         )
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("24-Hour Post Offices Only", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = colors.foreground)
+                            Text("Colombo GPO, Kandy, Galle & 24h counters", fontSize = 11.sp, color = colors.mutedForeground)
+                        }
+                        Switch(checked = only24Hour, onCheckedChange = { only24Hour = it })
+                    }
+                }
+                val availableServices = officeRepo.getServices()
+                if (availableServices.isNotEmpty()) {
+                    item {
+                        Text("SERVICES OFFERED", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            availableServices.forEach { svc ->
+                                val sel = activeServiceTag == svc
+                                Text(
+                                    text = svc,
+                                    color = if (sel) colors.secondaryForeground else colors.foreground,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (sel) colors.secondary else colors.card)
+                                        .border(1.dp, colors.border, CircleShape)
+                                        .clickable { activeServiceTag = if (sel) null else svc }
+                                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
                     }
                 }
                 item {
@@ -1298,6 +1427,78 @@ fun BrowseScreen(
             }
         }
     }
+
+    if (addOfficeDialogOpen && apiClient != null) {
+        var newName by remember { mutableStateOf("") }
+        var newCode by remember { mutableStateOf("") }
+        var newDiv by remember { mutableStateOf("") }
+        var newPhone by remember { mutableStateOf("") }
+        var newHours by remember { mutableStateOf("") }
+        var newNote by remember { mutableStateOf("") }
+        var submitting by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { addOfficeDialogOpen = false },
+            title = { Text("Suggest New Post Office", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Office Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = newCode, onValueChange = { newCode = it }, label = { Text("Postal Code (5 digits)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = newDiv, onValueChange = { newDiv = it }, label = { Text("Postal Division / District") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = newPhone, onValueChange = { newPhone = it }, label = { Text("Telephone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = newHours, onValueChange = { newHours = it }, label = { Text("Operating Hours") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = newNote, onValueChange = { newNote = it }, label = { Text("Notes / Source") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !submitting && newName.isNotBlank(),
+                    onClick = {
+                        submitting = true
+                        scope.launch {
+                            apiClient.submitSuggestion(
+                                type = "ADD",
+                                name = newName,
+                                postalCode = newCode,
+                                reason = newNote.ifBlank { "Community submission via Android" },
+                                extraFields = mapOf(
+                                    "Postal Division" to newDiv,
+                                    "Telephone" to newPhone,
+                                    "Operating Hours" to newHours,
+                                ),
+                            ).onSuccess { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                addOfficeDialogOpen = false
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Submission failed", Toast.LENGTH_LONG).show()
+                            }
+                            submitting = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
+                ) { Text(if (submitting) "Sending..." else "Submit for Review", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { addOfficeDialogOpen = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun RemovableFilterChip(label: String, onRemove: () -> Unit) {
+    val colors = LocalLankaPostColors.current
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.primary.copy(alpha = 0.12f))
+            .border(1.dp, colors.primary.copy(alpha = 0.35f), CircleShape)
+            .clickable(onClick = onRemove)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Icon(Icons.Outlined.Close, "Remove", tint = colors.primary, modifier = Modifier.size(12.dp))
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1307,6 +1508,7 @@ fun PostOfficeCardItem(
     officeRepo: OfficeRepository,
     onOpenOffice: (PostOfficeRecord) -> Unit,
     onCallPhone: (String) -> Unit,
+    onDirections: (() -> Unit)? = null,
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
@@ -1315,6 +1517,7 @@ fun PostOfficeCardItem(
 
     var copied by remember { mutableStateOf(false) }
     var subsExpanded by remember { mutableStateOf(false) }
+    var showAllSubs by remember { mutableStateOf(false) }
 
     if (copied) {
         LaunchedEffect(Unit) {
@@ -1569,6 +1772,7 @@ fun PostOfficeCardItem(
                     )
                 }
                 if (subsExpanded) {
+                    val visibleSubs = if (showAllSubs) office.controlledOffices else office.controlledOffices.take(10)
                     Column(
                         modifier = Modifier
                             .padding(start = 6.dp, top = 4.dp)
@@ -1576,15 +1780,31 @@ fun PostOfficeCardItem(
                             .padding(start = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        office.controlledOffices.take(8).forEach { sub ->
+                        visibleSubs.forEach { sub ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { officeRepo.getBySlug(sub.slug)?.let(onOpenOffice) }
                                     .padding(vertical = 3.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(sub.name, color = colors.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(sub.name, color = colors.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                    if (sub.shortCode.isNotBlank()) {
+                                        Text(
+                                            sub.shortCode,
+                                            color = colors.mutedForeground,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
                                 Text(
                                     sub.postalCode.ifBlank { "—" },
                                     color = colors.mutedForeground,
@@ -1593,6 +1813,17 @@ fun PostOfficeCardItem(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                        }
+                        if (!showAllSubs && office.controlledOffices.size > 10) {
+                            Text(
+                                text = "+ ${office.controlledOffices.size - 10} more sub-offices",
+                                color = colors.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable { showAllSubs = true }
+                                    .padding(vertical = 3.dp),
+                            )
                         }
                     }
                 }
@@ -1605,44 +1836,55 @@ fun PostOfficeCardItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.muted.copy(alpha = 0.25f)),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (office.phone.isNotBlank()) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .clickable { onCallPhone(office.phone) }
-                        .padding(vertical = 9.dp, horizontal = 8.dp),
+                        .padding(vertical = 9.dp, horizontal = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Outlined.Phone, null, tint = colors.primary, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = office.phone,
+                        text = office.phone.split("/").first().trim(),
                         color = colors.foreground,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(
+                Box(modifier = Modifier.width(1.dp).height(34.dp).background(colors.border))
+            }
+            if (onDirections != null) {
+                Row(
                     modifier = Modifier
-                        .width(1.dp)
-                        .height(36.dp)
-                        .background(colors.border),
-                )
+                        .weight(0.95f)
+                        .clickable(onClick = onDirections)
+                        .padding(vertical = 9.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Directions, null, tint = colors.primary, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.directions, color = colors.foreground, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Box(modifier = Modifier.width(1.dp).height(34.dp).background(colors.border))
             }
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.85f)
                     .clickable { onOpenOffice(office) }
-                    .padding(vertical = 9.dp, horizontal = 8.dp),
+                    .padding(vertical = 9.dp, horizontal = 6.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(strings.details, color = colors.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.mutedForeground, modifier = Modifier.size(16.dp))
+                Text(strings.details, color = colors.foreground, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.mutedForeground, modifier = Modifier.size(15.dp))
             }
         }
     }

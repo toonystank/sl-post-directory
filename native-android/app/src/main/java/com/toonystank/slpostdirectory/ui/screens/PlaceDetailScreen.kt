@@ -39,6 +39,9 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -89,6 +92,7 @@ fun PlaceDetailScreen(
     onToggleBookmark: (() -> Unit)? = null,
     onOpenOffice: (PostOfficeRecord) -> Unit,
     onOpenPlace: (PlaceRecord) -> Unit,
+    onBrowseDistrict: (String) -> Unit = {},
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
@@ -122,18 +126,38 @@ fun PlaceDetailScreen(
     }
 
     fun openMapsDirections(lat: Double?, lon: Double?, label: String) {
+        val originPart = if (place.latitude != 0.0 && place.longitude != 0.0) {
+            "&origin=${place.latitude},${place.longitude}"
+        } else ""
         val uri = if (lat != null && lon != null) {
-            Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon")
+            Uri.parse("https://www.google.com/maps/dir/?api=1$originPart&destination=$lat,$lon")
         } else {
             Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode("$label Post Office Sri Lanka")}")
         }
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            .onFailure { Toast.makeText(context, "No maps app installed", Toast.LENGTH_SHORT).show() }
     }
 
     fun dialPhone(phone: String) {
         val clean = phone.replace(Regex("[^0-9+]"), "")
         if (clean.isNotBlank()) {
-            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")))
+            runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))) }
+        }
+    }
+
+    fun sharePlace() {
+        val primaryName = primaryNearest?.office?.name.orEmpty()
+        val msg = buildString {
+            append("$localizedTitle (${place.district})")
+            if (effectiveCode.isNotBlank()) append("\nPostal Code: $effectiveCode")
+            if (primaryName.isNotBlank()) append("\nNearest Post Office: $primaryName")
+            append("\nhttps://lankapost.lk/place/${place.slug}")
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, msg)
+            }, "Share village postal code"))
         }
     }
 
@@ -202,36 +226,49 @@ fun PlaceDetailScreen(
                                 }
                             }
 
-                            if (onToggleBookmark != null) {
-                                Row(
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
                                     modifier = Modifier
+                                        .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(if (isBookmarked) colors.primary.copy(alpha = 0.14f) else colors.card)
-                                        .border(
-                                            1.dp,
-                                            if (isBookmarked) colors.primary else colors.border,
-                                            CircleShape,
-                                        )
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleBookmark()
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        .background(colors.card)
+                                        .border(1.dp, colors.border, CircleShape)
+                                        .clickable { sharePlace() },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        null,
-                                        tint = if (isBookmarked) colors.primary else colors.foreground,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = if (isBookmarked) "Saved" else "Save",
-                                        color = if (isBookmarked) colors.primary else colors.foreground,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    Icon(Icons.Outlined.Share, "Share", tint = colors.foreground, modifier = Modifier.size(15.dp))
+                                }
+                                if (onToggleBookmark != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (isBookmarked) colors.primary.copy(alpha = 0.14f) else colors.card)
+                                            .border(
+                                                1.dp,
+                                                if (isBookmarked) colors.primary else colors.border,
+                                                CircleShape,
+                                            )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleBookmark()
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            if (isBookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                            null,
+                                            tint = if (isBookmarked) colors.primary else colors.foreground,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = if (isBookmarked) "Saved" else "Save",
+                                            color = if (isBookmarked) colors.primary else colors.foreground,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -278,7 +315,7 @@ fun PlaceDetailScreen(
                         // Unified Recommended Nearest Delivery Postal Code Box
                         if (primaryNearest != null && primaryNearest.office != null) {
                             val primOffice = primaryNearest.office
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
@@ -286,64 +323,82 @@ fun PlaceDetailScreen(
                                     .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                                     .clickable { onOpenOffice(primOffice) }
                                     .padding(13.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(Icons.Outlined.CheckCircle, null, tint = colors.statusOpen, modifier = Modifier.size(13.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.CheckCircle, null, tint = colors.statusOpen, modifier = Modifier.size(13.dp))
+                                            Text(
+                                                text = if (viaControllingName != null) {
+                                                    "NEAREST · VIA ${viaControllingName.uppercase()}"
+                                                } else {
+                                                    "NEAREST DELIVERY POSTAL CODE"
+                                                },
+                                                color = colors.statusOpen,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
                                         Text(
-                                            text = if (viaControllingName != null) {
-                                                "NEAREST · VIA ${viaControllingName.uppercase()}"
-                                            } else {
-                                                "NEAREST DELIVERY POSTAL CODE"
-                                            },
-                                            color = colors.statusOpen,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
-                                    }
-                                    Text(
-                                        text = primOffice.name,
-                                        color = colors.foreground,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        textDecoration = TextDecoration.Underline,
-                                    )
-                                    Text(
-                                        text = formatDistanceLabel(primaryNearest.distanceKm, strings.code),
-                                        color = colors.mutedForeground,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.5.sp,
-                                    )
-                                }
-
-                                if (effectiveCode.isNotBlank()) {
-                                    Spacer(Modifier.width(10.dp))
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(colors.card)
-                                            .border(1.5.dp, colors.frame, RoundedCornerShape(10.dp))
-                                            .clickable { copyPostcode(effectiveCode) }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = effectiveCode,
+                                            text = primOffice.name,
                                             color = colors.foreground,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Black,
-                                            letterSpacing = 1.sp,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            textDecoration = TextDecoration.Underline,
                                         )
-                                        Icon(Icons.Outlined.ContentCopy, "Copy", tint = colors.mutedForeground, modifier = Modifier.size(15.dp))
+                                        Text(
+                                            text = formatDistanceLabel(primaryNearest.distanceKm, strings.code),
+                                            color = colors.mutedForeground,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.5.sp,
+                                        )
                                     }
+
+                                    if (effectiveCode.isNotBlank()) {
+                                        Spacer(Modifier.width(10.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colors.card)
+                                                .border(1.5.dp, colors.frame, RoundedCornerShape(10.dp))
+                                                .clickable { copyPostcode(effectiveCode) }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = effectiveCode,
+                                                color = colors.foreground,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Black,
+                                                letterSpacing = 1.sp,
+                                            )
+                                            Icon(Icons.Outlined.ContentCopy, "Copy", tint = colors.mutedForeground, modifier = Modifier.size(15.dp))
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.card)
+                                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                                        .clickable { openMapsDirections(primOffice.latitude, primOffice.longitude, primOffice.name) }
+                                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Directions, null, tint = colors.primary, modifier = Modifier.size(15.dp))
+                                    Text("Directions to ${primOffice.name}", color = colors.foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -443,6 +498,20 @@ fun PlaceDetailScreen(
                 onOpenOffice = { onOpenOffice(office) },
                 onOpenControlling = { slug -> officeRepo.getBySlug(slug)?.let(onOpenOffice) },
             )
+        }
+
+        if (place.district.isNotBlank()) {
+            item(key = "browse_district_cta") {
+                Button(
+                    onClick = { onBrowseDistrict(place.district) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.card, contentColor = colors.foreground),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, colors.frame),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) {
+                    Text("Browse all post offices in ${place.district} →", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
@@ -631,10 +700,10 @@ private fun NearestOfficeDossierCard(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
-                                text = displayCode,
+                                text = if (office.postalCode.isBlank() && office.controllingCode.isNotBlank()) "via $displayCode" else displayCode,
                                 color = colors.foreground,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp,
+                                fontSize = if (office.postalCode.isBlank()) 12.5.sp else 15.sp,
                                 fontWeight = FontWeight.Black,
                             )
                             Icon(Icons.Outlined.ContentCopy, "Copy", tint = colors.mutedForeground, modifier = Modifier.size(13.dp))

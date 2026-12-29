@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Save, AlertCircle, Loader2, X, Search, Building2, Plus, Trash2 } from "lucide-react";
+import { Save, AlertCircle, Loader2, X, Search, Building2, Plus, Trash2, LocateFixed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent } from "@/components/shell/Sheet";
@@ -568,6 +568,37 @@ export default function OfficeEditModal({ officeId, onClose, onSaved }: OfficeEd
                                         />
                                     </div>
                                 </div>
+
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="w-full h-11 rounded-xl border-primary/40 text-primary hover:bg-primary/10 font-bold"
+                                    onClick={() => {
+                                        if (typeof navigator === "undefined" || !navigator.geolocation) {
+                                            showNativeToast("GPS not available in this browser");
+                                            return;
+                                        }
+                                        showNativeToast("Reading device GPS...");
+                                        navigator.geolocation.getCurrentPosition(
+                                            (pos) => {
+                                                const lat = pos.coords.latitude;
+                                                const lng = pos.coords.longitude;
+                                                if (lat < 5.5 || lat > 10.1 || lng < 79.3 || lng > 82.2) {
+                                                    showNativeToast("GPS fix is outside Sri Lanka bounds");
+                                                    return;
+                                                }
+                                                setLatitude(lat.toFixed(6));
+                                                setLongitude(lng.toFixed(6));
+                                                showNativeToast(`Captured GPS (±${Math.round(pos.coords.accuracy)}m)`);
+                                            },
+                                            () => showNativeToast("Unable to read GPS location"),
+                                            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+                                        );
+                                    }}
+                                >
+                                    <LocateFixed className="w-4 h-4 mr-2" aria-hidden="true" />
+                                    Pin Using Current Phone GPS
+                                </Button>
 
                                 <div className="rounded-md border border-border bg-muted/30 p-3.5 space-y-4">
                                     <div>

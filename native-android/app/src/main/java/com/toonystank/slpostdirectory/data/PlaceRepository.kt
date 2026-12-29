@@ -541,6 +541,33 @@ class PlaceRepository(private val context: Context) {
     }
 
     /**
+     * Finds villages & localities near a given Post Office (for OfficeDetailScreen "Nearby Villages Served").
+     */
+    suspend fun findNearbyPlacesForOffice(
+        officeSlug: String,
+        lat: Double?,
+        lon: Double?,
+        officeRepo: OfficeRepository,
+        limit: Int = 8,
+    ): List<PlaceRecord> = withContext(Dispatchers.Default) {
+        if (!loaded) return@withContext emptyList()
+        val oLat = lat ?: return@withContext emptyList()
+        val oLon = lon ?: return@withContext emptyList()
+        val hits = ArrayList<Pair<CompactPlaceEntry, Double>>(32)
+        for (e in entries) {
+            val eLat = e.latE5 / 100000.0
+            val eLon = e.lonE5 / 100000.0
+            if (abs(eLat - oLat) > 0.12 || abs(eLon - oLon) > 0.12) continue
+            val dKm = haversineKm(oLat, oLon, eLat, eLon)
+            if (dKm <= 10.0) {
+                hits.add(e to dKm)
+            }
+        }
+        hits.sortWith(compareBy<Pair<CompactPlaceEntry, Double>> { it.second }.thenBy { it.first.typeIdx.toInt() })
+        hits.take(limit).map { hydrate(it.first, officeRepo) }
+    }
+
+    /**
      * Offline GPS "Near Me" Haversine search across all geocoded Post Offices.
      */
     suspend fun findNearestOffices(

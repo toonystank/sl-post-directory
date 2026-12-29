@@ -64,11 +64,13 @@ export default function BottomTabBar() {
 
         refreshActiveParcel();
         window.addEventListener("lpd:open-more-sheet", handleOpenMore);
+        window.addEventListener("lpd:tracking-history-updated", refreshActiveParcel);
         window.addEventListener("storage", refreshActiveParcel);
         window.addEventListener("focus", refreshActiveParcel);
 
         return () => {
             window.removeEventListener("lpd:open-more-sheet", handleOpenMore);
+            window.removeEventListener("lpd:tracking-history-updated", refreshActiveParcel);
             window.removeEventListener("storage", refreshActiveParcel);
             window.removeEventListener("focus", refreshActiveParcel);
         };
@@ -84,7 +86,7 @@ export default function BottomTabBar() {
     const tabs = [
         { href: "/", label: t("tabHome"), icon: Home, active: !isOfflineFallback && pathname === "/" },
         { href: "/calculator", label: t("tabRates"), icon: Calculator, active: !isOfflineFallback && (pathname.startsWith("/calculator") || pathname.startsWith("/rates")) },
-        { href: "/browse", label: t("tabBrowse"), icon: FolderOpen, active: !isOfflineFallback && (pathname.startsWith("/browse") || pathname.startsWith("/office") || pathname.startsWith("/district")) },
+        { href: "/browse", label: t("tabBrowse"), icon: FolderOpen, active: !isOfflineFallback && (pathname.startsWith("/browse") || pathname.startsWith("/office") || pathname.startsWith("/place") || pathname.startsWith("/district")) },
         { href: "/track", label: t("tabTrack"), icon: Package, active: !isOfflineFallback && pathname.startsWith("/track") },
         { href: "/blog", label: t("tabNews"), icon: Newspaper, active: !isOfflineFallback && (pathname.startsWith("/blog") || pathname.startsWith("/news")) },
     ];

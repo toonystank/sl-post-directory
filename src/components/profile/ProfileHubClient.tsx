@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useSession } from "next-auth/react";
+import { useSession, signOut } from "next-auth/react";
+import { useInstantLocale, type AppLocale } from "@/context/InstantLocaleContext";
+import { useCurrency } from "@/context/CurrencyContext";
 import {
     Award,
     Bookmark,
@@ -191,6 +193,9 @@ export default function ProfileHubClient({
     initialTab,
 }: ProfileHubClientProps) {
     const { update: updateSession } = useSession();
+    const { setLocale: setClientLocale } = useInstantLocale();
+    const { setCurrency: setClientCurrency } = useCurrency();
+    const isStaff = ["MODERATOR", "ADMIN", "SUPER_ADMIN"].includes(initialProfile.role);
 
     const mapInitialTab = (tab?: string): TabKey => {
         if (tab === "edit") return "edit";
@@ -327,6 +332,12 @@ export default function ProfileHubClient({
                 preferredLocale,
                 preferredCurrency,
             }));
+            if (preferredLocale === "en" || preferredLocale === "si" || preferredLocale === "ta") {
+                setClientLocale(preferredLocale as AppLocale);
+            }
+            if (preferredCurrency === "LKR" || preferredCurrency === "USD") {
+                setClientCurrency(preferredCurrency);
+            }
             showNativeToast("Preferences synced across devices");
         } catch {
             showNativeToast("Network error saving preferences");
@@ -536,6 +547,27 @@ export default function ProfileHubClient({
                             </p>
                         </div>
                     </div>
+
+                    {/* Quick Staff Desk & Sign-Out Strip inside Profile Hero */}
+                    <div className="mt-4 pt-3.5 border-t border-white/10 flex flex-wrap items-center gap-2">
+                        {isStaff && (
+                            <Link
+                                href="/dashboard"
+                                className="inline-flex h-10 flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-[#F5B700] px-4 text-xs sm:text-sm font-extrabold text-[#1E1915] hover:bg-[#e3aa00] transition-colors"
+                            >
+                                <ShieldCheck className="w-4 h-4 shrink-0" />
+                                <span>Open Mission Control</span>
+                            </Link>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => signOut({ callbackUrl: "/" })}
+                            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-xs font-bold text-[#F5EFE6] hover:bg-white/15 transition-colors"
+                        >
+                            <LogOut className="w-3.5 h-3.5 shrink-0" />
+                            <span>Sign Out</span>
+                        </button>
+                    </div>
                 </div>
 
                 {/* Navigation Tabs Bar */}
@@ -607,7 +639,11 @@ export default function ProfileHubClient({
                                 Manage sessions &rarr;
                             </button>
                         </div>
-                        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab("security")}
+                            className="rounded-xl border border-border bg-card p-4 shadow-sm text-left hover:border-primary/40 transition-colors"
+                        >
                             <p className="text-xs font-semibold text-muted-foreground">
                                 Account Security
                             </p>
@@ -625,12 +661,12 @@ export default function ProfileHubClient({
                             <p className="text-[11px] text-muted-foreground mt-0.5">
                                 Last sign-in {formatRelativeDate(profile.lastLoginAt)}
                             </p>
-                        </div>
+                        </button>
                     </div>
 
                     {/* Saved Post Offices & Villages */}
                     <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-                        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
+                        <div className="px-5 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <h2 className="font-heading text-lg font-extrabold">
                                     Saved Post Offices &amp; Villages
@@ -787,9 +823,9 @@ export default function ProfileHubClient({
             {activeTab === "edit" && (
                 <form
                     onSubmit={handleSaveProfile}
-                    className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
+                    className="rounded-2xl border border-border bg-card shadow-sm"
                 >
-                    <div className="px-5 py-4 border-b border-border bg-muted/30">
+                    <div className="px-5 py-4 border-b border-border bg-muted/30 rounded-t-2xl">
                         <h2 className="font-heading text-lg font-extrabold">Profile Details</h2>
                         <p className="text-xs text-muted-foreground">
                             Update your display identity, district, and Home / Duty Post Office.
@@ -849,7 +885,7 @@ export default function ProfileHubClient({
                                 value={bio}
                                 onChange={(e) => setBio(e.target.value)}
                                 placeholder="Postal enthusiast, local contributor, or station staff..."
-                                className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25"
+                                className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/25"
                             />
                             <p className="text-[11px] text-muted-foreground text-right mt-1">
                                 {bio.length}/280
@@ -868,7 +904,7 @@ export default function ProfileHubClient({
                                     id="profile-district"
                                     value={district}
                                     onChange={(e) => setDistrict(e.target.value)}
-                                    className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/25"
+                                    className="w-full h-11 rounded-xl border border-input bg-background px-3 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/25"
                                 >
                                     <option value="">Select district...</option>
                                     {SRI_LANKA_DISTRICTS.map((d) => (

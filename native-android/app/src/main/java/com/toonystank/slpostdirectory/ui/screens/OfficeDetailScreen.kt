@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,29 +34,46 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,34 +93,63 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.toonystank.slpostdirectory.data.AdminApiClient
+import com.toonystank.slpostdirectory.data.AuthSessionState
+import com.toonystank.slpostdirectory.data.CommunityPhotoDto
 import com.toonystank.slpostdirectory.data.HolidaysEngine
+import com.toonystank.slpostdirectory.data.MailRoutingEngine
 import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.OfficeReviewDto
+import com.toonystank.slpostdirectory.data.PlaceRecord
+import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
+import com.toonystank.slpostdirectory.data.StaffStationDto
 import com.toonystank.slpostdirectory.data.SubOfficeRecord
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.components.BrutalistCard
 import com.toonystank.slpostdirectory.ui.components.PostalReceiptDivider
 import com.toonystank.slpostdirectory.ui.components.PostalStripeBar
 import com.toonystank.slpostdirectory.ui.components.PostmarkStamp
+import com.toonystank.slpostdirectory.ui.components.RemoteImage
 import com.toonystank.slpostdirectory.ui.theme.LankaPostTheme
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun OfficeDetailScreen(
     office: PostOfficeRecord,
     officeRepo: OfficeRepository,
+    placeRepo: PlaceRepository? = null,
+    apiClient: AdminApiClient? = null,
+    authSession: AuthSessionState = AuthSessionState(),
+    staffStation: StaffStationDto? = null,
     isBookmarked: Boolean = false,
     onToggleBookmark: (() -> Unit)? = null,
     onOpenOffice: (PostOfficeRecord) -> Unit,
+    onOpenPlace: (PlaceRecord) -> Unit = {},
     onOpenDivision: (String) -> Unit,
+    onPinAsStation: ((PostOfficeRecord) -> Unit)? = null,
+    onOpenRouteToOffice: ((PostOfficeRecord) -> Unit)? = null,
+    onOpenLogin: () -> Unit = {},
 ) {
     OfficeDetailContent(
         office = office,
+        officeRepo = officeRepo,
+        placeRepo = placeRepo,
+        apiClient = apiClient,
+        authSession = authSession,
+        staffStation = staffStation,
         isBookmarked = isBookmarked,
         onToggleBookmark = onToggleBookmark,
         onOpenOfficeSlug = { slug -> officeRepo.getBySlug(slug)?.let(onOpenOffice) },
+        onOpenPlace = onOpenPlace,
         onOpenDivision = onOpenDivision,
+        onPinAsStation = onPinAsStation,
+        onOpenRouteToOffice = onOpenRouteToOffice,
+        onOpenLogin = onOpenLogin,
     )
 }
 
@@ -107,16 +157,26 @@ fun OfficeDetailScreen(
 @Composable
 internal fun OfficeDetailContent(
     office: PostOfficeRecord,
+    officeRepo: OfficeRepository? = null,
+    placeRepo: PlaceRepository? = null,
+    apiClient: AdminApiClient? = null,
+    authSession: AuthSessionState = AuthSessionState(),
+    staffStation: StaffStationDto? = null,
     isBookmarked: Boolean = false,
     onToggleBookmark: (() -> Unit)? = null,
     onOpenOfficeSlug: (String) -> Unit,
+    onOpenPlace: (PlaceRecord) -> Unit = {},
     onOpenDivision: (String) -> Unit,
+    onPinAsStation: ((PostOfficeRecord) -> Unit)? = null,
+    onOpenRouteToOffice: ((PostOfficeRecord) -> Unit)? = null,
+    onOpenLogin: () -> Unit = {},
     overrideStatus: Pair<String, String>? = null,
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -124,6 +184,76 @@ internal fun OfficeDetailContent(
             delay(1600)
             copied = false
         }
+    }
+
+    // Community & Network async data
+    var photos by remember(office.id) { mutableStateOf<List<CommunityPhotoDto>>(emptyList()) }
+    var reviews by remember(office.id) { mutableStateOf<List<OfficeReviewDto>>(emptyList()) }
+    var nearbyVillages by remember(office.id) { mutableStateOf<List<PlaceRecord>>(emptyList()) }
+    var uploadingPhoto by remember { mutableStateOf(false) }
+    var reviewDialogOpen by remember { mutableStateOf(false) }
+    var suggestDialogOpen by remember { mutableStateOf(false) }
+    var subSearch by remember(office.id) { mutableStateOf("") }
+    var subDeliveryOnly by remember(office.id) { mutableStateOf(false) }
+
+    val siblingOffices = remember(office.slug, office.division, officeRepo) {
+        if (officeRepo == null || office.division.isBlank()) emptyList()
+        else officeRepo.searchWithSuggestions(division = office.division, limit = 10).offices
+            .filterNot { it.slug == office.slug }
+            .take(6)
+    }
+
+    val routePlan = remember(office.slug, staffStation?.slug, officeRepo) {
+        val originRec = staffStation?.slug?.let { officeRepo?.getBySlug(it) }
+        MailRoutingEngine.computeMailRoute(originRec, office)
+    }
+
+    LaunchedEffect(office.id) {
+        if (apiClient != null && office.id.isNotBlank()) {
+            launch { apiClient.getOfficePhotos(office.id).onSuccess { photos = it } }
+            launch { apiClient.getOfficeReviews(office.id).onSuccess { reviews = it } }
+        }
+        if (placeRepo != null && officeRepo != null && office.latitude != null && office.longitude != null) {
+            launch {
+                nearbyVillages = placeRepo.findNearbyPlacesForOffice(
+                    officeSlug = office.slug,
+                    lat = office.latitude,
+                    lon = office.longitude,
+                    officeRepo = officeRepo,
+                    limit = 8,
+                )
+            }
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null || apiClient == null) return@rememberLauncherForActivityResult
+        uploadingPhoto = true
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            if (bytes != null) {
+                apiClient.uploadImageToUploadcare("community", bytes, officeId = office.id, fileName = "office.jpg")
+                    .onSuccess { (cdnUrl, ticket) ->
+                        apiClient.attachCommunityPhoto(office.id, cdnUrl, "${office.name} Post Office", ticket)
+                            .onSuccess {
+                                Toast.makeText(context, "Photo submitted for moderation review!", Toast.LENGTH_LONG).show()
+                            }
+                            .onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Failed to attach photo", Toast.LENGTH_LONG).show()
+                            }
+                    }
+                    .onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Upload failed", Toast.LENGTH_LONG).show()
+                    }
+            }
+            uploadingPhoto = false
+        }
+    }
+
+    val phoneNumbers = remember(office.phone) {
+        office.phone.split("/", ",").map { it.trim() }.filter { it.isNotBlank() }
     }
 
     val statusRes = remember(office.id, strings.code) { HolidaysEngine.getOfficeStatus(office, strings.code) }
@@ -145,7 +275,9 @@ internal fun OfficeDetailContent(
     val ledgerBorder = colors.frame.copy(alpha = if (colors.isDark) 0.45f else 0.16f)
     val ledgerHeaderBg = colors.muted.copy(alpha = if (colors.isDark) 0.45f else 0.55f)
 
-    val rawHours = office.operatingHours.ifBlank { "Mon–Fri 8:30 AM – 4:30 PM · Sat 8:30 AM – 1:00 PM" }
+    val rawHours = remember(office.id, office.operatingHours, office.is24Hour, office.type) {
+        HolidaysEngine.formatDefaultSchedule(office)
+    }
     val hourRows = remember(rawHours) { parseOperatingHourLines(rawHours) }
 
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
@@ -206,6 +338,11 @@ internal fun OfficeDetailContent(
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(colors.card)
                                                 .border(1.25.dp, colors.frame.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText("Short Code", office.shortCode))
+                                                    Toast.makeText(context, "Copied short code ${office.shortCode}", Toast.LENGTH_SHORT).show()
+                                                }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                                         )
                                     }
@@ -457,7 +594,7 @@ internal fun OfficeDetailContent(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (office.phone.isNotBlank()) {
+                                if (phoneNumbers.isNotEmpty()) {
                                     ReceiptActionButton(
                                         label = strings.call,
                                         icon = Icons.Outlined.Phone,
@@ -467,8 +604,8 @@ internal fun OfficeDetailContent(
                                         borderColor = null,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
-                                            val clean = office.phone.replace(Regex("[^0-9+]"), "")
-                                            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean")))
+                                            val clean = phoneNumbers.first().replace(Regex("[^0-9+]"), "")
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))) }
                                         },
                                     )
                                 }
@@ -482,11 +619,12 @@ internal fun OfficeDetailContent(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         val geoUri = if (office.latitude != null && office.longitude != null) {
-                                            Uri.parse("geo:${office.latitude},${office.longitude}?q=${Uri.encode("${office.name} Post Office Sri Lanka")}")
+                                            Uri.parse("geo:0,0?q=${office.latitude},${office.longitude}(${Uri.encode(office.name)})")
                                         } else {
                                             Uri.parse("geo:0,0?q=${Uri.encode("${office.name} Post Office ${office.division} Sri Lanka")}")
                                         }
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, geoUri))
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, geoUri)) }
+                                            .onFailure { Toast.makeText(context, "No maps app installed", Toast.LENGTH_SHORT).show() }
                                     },
                                 )
                                 ReceiptActionButton(
@@ -503,13 +641,14 @@ internal fun OfficeDetailContent(
                                             if (office.postalCode.isNotBlank()) append("\nPostal Code: ${office.postalCode}")
                                             if (office.division.isNotBlank()) append("\nDivision: ${office.division}")
                                             if (office.phone.isNotBlank()) append("\nPhone: ${office.phone}")
-                                            if (office.operatingHours.isNotBlank()) append("\nHours: ${office.operatingHours}")
+                                            append("\nHours: $rawHours")
+                                            append("\nhttps://lankapost.lk/office/${office.slug}")
                                         }
                                         val intent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, shareText)
                                         }
-                                        context.startActivity(Intent.createChooser(intent, strings.share))
+                                        runCatching { context.startActivity(Intent.createChooser(intent, strings.share)) }
                                     },
                                 )
                             }
@@ -688,8 +827,81 @@ internal fun OfficeDetailContent(
                                     label = "Fax",
                                     value = office.fax,
                                     mono = true,
+                                    copyable = true,
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("Fax", office.fax))
+                                        Toast.makeText(context, "Copied Fax: ${office.fax}", Toast.LENGTH_SHORT).show()
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
+                            }
+                        }
+
+                        // Multiple Telephone Lines (if "/" separated)
+                        if (phoneNumbers.size > 1) {
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.65f))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Direct Phone Lines", color = colors.mutedForeground, fontSize = 11.sp)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    phoneNumbers.forEach { num ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(colors.background)
+                                                .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    val clean = num.replace(Regex("[^0-9+]"), "")
+                                                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))) }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.Phone, null, tint = colors.primary, modifier = Modifier.size(13.dp))
+                                            Text(num, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.foreground)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // GPS Coordinates + Services Tags
+                        if (office.latitude != null && office.longitude != null) {
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.65f))
+                            val coordsStr = "${"%.5f".format(office.latitude)}, ${"%.5f".format(office.longitude)}"
+                            DetailCell(
+                                label = "GPS Coordinates (${office.coordPrecision.ifBlank { "PINNED" }.replace("_", " ")})",
+                                value = coordsStr,
+                                mono = true,
+                                copyable = true,
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("GPS", coordsStr))
+                                    Toast.makeText(context, "Copied GPS: $coordsStr", Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        }
+
+                        if (office.services.isNotEmpty()) {
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.65f))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Available Postal Services", color = colors.mutedForeground, fontSize = 11.sp)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    office.services.forEach { svc ->
+                                        Text(
+                                            text = svc,
+                                            color = colors.foreground,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(colors.secondary.copy(alpha = 0.22f))
+                                                .border(1.dp, colors.border, CircleShape)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -849,10 +1061,18 @@ internal fun OfficeDetailContent(
                 }
             }
 
-            // 4. Controlled Sub-Offices
+            // 4. Controlled Sub-Offices (with Search & Delivery Filter)
             if (office.controlledOffices.isNotEmpty()) {
                 val subUnit = if (office.controlledOffices.size == 1) strings.controlsSubSingular else strings.controlsSubs
                 item {
+                    val filteredSubs = remember(office.controlledOffices, subSearch, subDeliveryOnly) {
+                        val q = subSearch.trim().lowercase()
+                        office.controlledOffices.filter { sub ->
+                            val qOk = q.isBlank() || sub.name.lowercase().contains(q) || sub.postalCode.contains(q) || sub.shortCode.lowercase().contains(q)
+                            val delOk = !subDeliveryOnly || sub.delivery.startsWith("yes", ignoreCase = true) || sub.delivery.startsWith("delivery", ignoreCase = true)
+                            qOk && delOk
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -902,8 +1122,29 @@ internal fun OfficeDetailContent(
                         }
                         HorizontalDivider(color = colors.border)
 
+                        if (office.controlledOffices.size > 4) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = subSearch,
+                                    onValueChange = { subSearch = it },
+                                    placeholder = { Text("Filter sub-offices...", fontSize = 12.sp) },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, null, modifier = Modifier.size(16.dp)) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                )
+                                FilterPillChip("Delivery", subDeliveryOnly) { subDeliveryOnly = !subDeliveryOnly }
+                            }
+                        }
+
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                            office.controlledOffices.forEachIndexed { idx, sub ->
+                            filteredSubs.forEachIndexed { idx, sub ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -913,8 +1154,17 @@ internal fun OfficeDetailContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(sub.name, color = colors.foreground, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                        Text(sub.type, color = colors.mutedForeground, fontSize = 11.sp)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(sub.name, color = colors.foreground, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                            if (sub.shortCode.isNotBlank()) {
+                                                Text(sub.shortCode, color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Text(
+                                            listOf(sub.type, sub.delivery.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · "),
+                                            color = colors.mutedForeground,
+                                            fontSize = 11.sp,
+                                        )
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -940,7 +1190,7 @@ internal fun OfficeDetailContent(
                                         )
                                     }
                                 }
-                                if (idx < office.controlledOffices.lastIndex) {
+                                if (idx < filteredSubs.lastIndex) {
                                     HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
                                 }
                             }
@@ -948,7 +1198,403 @@ internal fun OfficeDetailContent(
                     }
                 }
             }
+
+            // 5. Visual Mail Routing Chain + Staff Duty Station Actions
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.card)
+                        .border(1.25.dp, ledgerBorder, RoundedCornerShape(16.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(ledgerHeaderBg)
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Icon(Icons.Outlined.AltRoute, null, tint = colors.primary, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = if (staffStation != null) "DISPATCH FROM ${staffStation.name.uppercase()}" else "INBOUND MAIL ROUTING",
+                                color = colors.mutedForeground,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (onOpenRouteToOffice != null) {
+                            Text(
+                                text = "Post Routes →",
+                                color = colors.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onOpenRouteToOffice(office) },
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = colors.border)
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            routePlan.hops.forEachIndexed { idx, hop ->
+                                Text(
+                                    text = hop.label + if (hop.code.isNotBlank()) " (${hop.code})" else "",
+                                    color = if (idx == routePlan.hops.lastIndex) colors.statusOpen else colors.foreground,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(colors.background)
+                                        .border(1.dp, colors.border, RoundedCornerShape(7.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                                if (idx < routePlan.hops.lastIndex) {
+                                    Text("→", color = colors.primary, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                        if (onPinAsStation != null && (authSession.isStaff || authSession.user?.mailRoutingBetaEnabled == true)) {
+                            val isPinned = staffStation?.slug == office.slug
+                            OutlinedButton(
+                                onClick = { onPinAsStation(office) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(38.dp),
+                            ) {
+                                Icon(Icons.Outlined.LocationOn, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isPinned) "Pinned as My Duty Station ✓" else "Pin as My Duty Station",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Nearby Villages Served (66.5k Offline Places!)
+            if (nearbyVillages.isNotEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.card)
+                            .border(1.25.dp, ledgerBorder, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "NEARBY VILLAGES & LOCALITIES",
+                            color = colors.mutedForeground,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            nearbyVillages.forEach { place ->
+                                Text(
+                                    text = place.name,
+                                    color = colors.foreground,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.background)
+                                        .border(1.dp, colors.border, CircleShape)
+                                        .clickable { onOpenPlace(place) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. Same-Division Sibling Offices
+            if (siblingOffices.isNotEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.card)
+                            .border(1.25.dp, ledgerBorder, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                text = "MORE IN ${office.division.uppercase()}",
+                                color = colors.mutedForeground,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "Browse all →",
+                                color = colors.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onOpenDivision(office.division) },
+                            )
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            siblingOffices.forEach { sib ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.background)
+                                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                                        .clickable { onOpenOfficeSlug(sib.slug) }
+                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(sib.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.foreground)
+                                    if (sib.postalCode.isNotBlank()) {
+                                        Text(sib.postalCode, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = colors.mutedForeground)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 8. Community Photos, Reviews & Suggest Edit (Live API Parity!)
+            if (apiClient != null) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.card)
+                            .border(1.25.dp, ledgerBorder, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Photos Row
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("COMMUNITY PHOTOS (${photos.size})", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = colors.mutedForeground)
+                            OutlinedButton(
+                                enabled = !uploadingPhoto,
+                                onClick = {
+                                    if (authSession.isLoggedIn) photoPicker.launch("image/*") else onOpenLogin()
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp),
+                            ) {
+                                Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (uploadingPhoto) "Uploading..." else "Add Photo", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (photos.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(photos, key = { it.id }) { p ->
+                                    RemoteImage(
+                                        url = p.url,
+                                        contentDescription = p.caption ?: office.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(width = 140.dp, height = 104.dp).clip(RoundedCornerShape(10.dp)),
+                                    )
+                                }
+                            }
+                        } else {
+                            Text("No photos yet — help travelers by uploading a storefront photo.", fontSize = 12.sp, color = colors.mutedForeground)
+                        }
+
+                        HorizontalDivider(color = colors.border)
+
+                        // Reviews Section
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("COMMUNITY REVIEWS (${reviews.size})", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = colors.mutedForeground)
+                            OutlinedButton(
+                                onClick = {
+                                    if (authSession.isLoggedIn) reviewDialogOpen = true else onOpenLogin()
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp),
+                            ) {
+                                Icon(Icons.Outlined.Star, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Write Review", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (reviews.isNotEmpty()) {
+                            reviews.take(5).forEach { rev ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.background)
+                                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(rev.authorName, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = colors.foreground)
+                                        Text("★".repeat(rev.rating.coerceIn(1, 5)), color = Color(0xFFD99B00), fontSize = 12.sp)
+                                    }
+                                    Text(rev.content, fontSize = 12.sp, color = colors.mutedForeground)
+                                }
+                            }
+                        } else {
+                            Text("No reviews yet — share queue wait times or counter service tips.", fontSize = 12.sp, color = colors.mutedForeground)
+                        }
+
+                        HorizontalDivider(color = colors.border)
+
+                        // Suggest Edit / Report Outdated Info CTA
+                        Button(
+                            onClick = {
+                                if (authSession.isLoggedIn) suggestDialogOpen = true else onOpenLogin()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.background, contentColor = colors.foreground),
+                            border = BorderStroke(1.5.dp, colors.frame),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Suggest an Edit or Report Outdated Info", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
         }
+
+    // Write Review Dialog
+    if (reviewDialogOpen && apiClient != null) {
+        var rating by remember { mutableIntStateOf(5) }
+        var content by remember { mutableStateOf("") }
+        var submitting by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { reviewDialogOpen = false },
+            title = { Text("Review ${office.name}", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { star ->
+                            Icon(
+                                imageVector = Icons.Outlined.Star,
+                                contentDescription = "$star stars",
+                                tint = if (star <= rating) Color(0xFFF5B700) else colors.border,
+                                modifier = Modifier.size(30.dp).clickable { rating = star },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = content,
+                        onValueChange = { content = it },
+                        label = { Text("Your experience (hours, staff, parking...)") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !submitting && content.trim().length >= 5,
+                    onClick = {
+                        submitting = true
+                        scope.launch {
+                            apiClient.submitReview(
+                                postOfficeId = office.id,
+                                rating = rating,
+                                authorName = authSession.user?.name ?: "Lanka Post User",
+                                content = content,
+                            ).onSuccess {
+                                Toast.makeText(context, "Review submitted for approval!", Toast.LENGTH_LONG).show()
+                                reviewDialogOpen = false
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_LONG).show()
+                            }
+                            submitting = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
+                ) { Text(if (submitting) "Sending..." else "Submit Review", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { reviewDialogOpen = false }) { Text("Cancel") } },
+        )
+    }
+
+    // Suggest Edit / Report Removal Dialog
+    if (suggestDialogOpen && apiClient != null) {
+        var sugType by remember { mutableStateOf("EDIT") }
+        var sugPhone by remember { mutableStateOf(office.phone) }
+        var sugHours by remember { mutableStateOf(office.operatingHours) }
+        var sugCode by remember { mutableStateOf(office.postalCode) }
+        var sugReason by remember { mutableStateOf("") }
+        var submitting by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { suggestDialogOpen = false },
+            title = { Text("Suggest Update · ${office.name}", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterPillChip("Suggest Edit", sugType == "EDIT") { sugType = "EDIT" }
+                        FilterPillChip("Report Closed/Duplicate", sugType == "REMOVAL") { sugType = "REMOVAL" }
+                    }
+                    if (sugType == "EDIT") {
+                        OutlinedTextField(value = sugCode, onValueChange = { sugCode = it }, label = { Text("Postal Code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = sugPhone, onValueChange = { sugPhone = it }, label = { Text("Telephone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = sugHours, onValueChange = { sugHours = it }, label = { Text("Operating Hours") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                    OutlinedTextField(
+                        value = sugReason,
+                        onValueChange = { sugReason = it },
+                        label = { Text("What needs updating? *") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !submitting && sugReason.isNotBlank(),
+                    onClick = {
+                        submitting = true
+                        scope.launch {
+                            apiClient.submitSuggestion(
+                                type = sugType,
+                                officeId = office.id,
+                                name = office.name,
+                                postalCode = sugCode,
+                                reason = sugReason,
+                                extraFields = if (sugType == "EDIT") {
+                                    mapOf("Telephone" to sugPhone, "Operating Hours" to sugHours)
+                                } else emptyMap(),
+                            ).onSuccess { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                suggestDialogOpen = false
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_LONG).show()
+                            }
+                            submitting = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
+                ) { Text(if (submitting) "Sending..." else "Submit", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { suggestDialogOpen = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable

@@ -3,8 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { sendEditRequestReceivedEmail, sendVerificationEmail } from "@/lib/email";
 import bcrypt from "bcrypt";
 import crypto from "node:crypto";
-import { getServerSession } from "next-auth";
-import { authOptions } from "../auth/[...nextauth]/options";
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 import { checkRateLimit, rateLimiters, rateLimitHeaders } from "@/lib/rate-limiter";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { verifySameOrigin } from "@/lib/csrf";
@@ -67,23 +66,23 @@ export async function POST(req: Request) {
             );
         }
 
-        const captcha = await verifyTurnstile(turnstileToken);
-        if (!captcha.ok) {
-            return NextResponse.json({ error: captcha.error }, { status: captcha.status });
-        }
-
         let user;
-        const session = await getServerSession(authOptions);
+        const auth = await requireRole(ALL_AUTH_ROLES, req);
 
-        if (session && session.user?.email) {
+        if (auth.ok) {
             user = await prisma.user.findUnique({
-                where: { email: session.user.email },
+                where: { id: auth.user.id },
             });
 
             if (!user) {
                 return NextResponse.json({ error: "Session invalid" }, { status: 401 });
             }
         } else {
+            const captcha = await verifyTurnstile(turnstileToken);
+            if (!captcha.ok) {
+                return NextResponse.json({ error: captcha.error }, { status: captcha.status });
+            }
+
             // Unauthenticated User flow
             if (!submitterName || !submitterEmail || !submitterPassword) {
                 return NextResponse.json({ error: "Name, email, and password are required to create an account." }, { status: 400 });

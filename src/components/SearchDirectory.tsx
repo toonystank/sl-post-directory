@@ -550,7 +550,7 @@ export default function SearchDirectory({
             {showStickySearch && (
                 <div
                     ref={stickySearchContainerRef}
-                    className="fixed top-[calc(52px+env(safe-area-inset-top))] inset-x-0 z-40 lg:hidden border-b border-border bg-background/95 backdrop-blur-md px-3 py-2"
+                    className="fixed top-[calc(52px+env(safe-area-inset-top))] md:top-16 inset-x-0 z-40 lg:hidden border-b border-border bg-background/95 backdrop-blur-md px-3 py-2"
                 >
                     <div className="flex items-center gap-2">
                         <div className="min-w-0 flex-1">

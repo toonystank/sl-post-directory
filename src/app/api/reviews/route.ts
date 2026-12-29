@@ -1,3 +1,4 @@
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { checkRateLimit, rateLimiters, rateLimitHeaders } from "@/lib/rate-limiter";
 import { verifyTurnstile } from "@/lib/turnstile";
@@ -30,9 +31,12 @@ export async function POST(request: NextRequest) {
 
         const { rating, content, authorName, postOfficeId, turnstileToken } = parsed.data;
 
-        const captcha = await verifyTurnstile(turnstileToken);
-        if (!captcha.ok) {
-            return NextResponse.json({ error: captcha.error }, { status: captcha.status });
+        const auth = await requireRole(ALL_AUTH_ROLES, request);
+        if (!auth.ok) {
+            const captcha = await verifyTurnstile(turnstileToken);
+            if (!captcha.ok) {
+                return NextResponse.json({ error: captcha.error }, { status: captcha.status });
+            }
         }
 
         const office = await prisma.postOffice.findUnique({

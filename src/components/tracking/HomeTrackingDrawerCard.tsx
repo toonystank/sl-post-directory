@@ -71,6 +71,7 @@ function saveResultToLocalStorage(result: UnifiedTrackingResult) {
             ? existing.filter((i) => i.barcode !== result.barcode)
             : [];
         localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify([entry, ...filtered].slice(0, 10)));
+        window.dispatchEvent(new CustomEvent("lpd:tracking-history-updated"));
     } catch {
         // Ignore storage errors
     }

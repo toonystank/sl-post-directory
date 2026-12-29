@@ -128,10 +128,13 @@ export default function Navbar() {
         : pathname === "/blog" || pathname === "/news" ? tApp("titleGuides")
         : pathname.startsWith("/blog/") || pathname.startsWith("/news/") ? tApp("titleGuide")
         : pathname.startsWith("/office/") ? tApp("titleOffice")
+        : pathname.startsWith("/place/") ? tApp("tabBrowse")
         : pathname.startsWith("/routing") ? t("routing")
         : pathname.startsWith("/suggest") ? tApp("titleSuggest")
         : pathname.startsWith("/login") ? t("login")
         : pathname.startsWith("/register") ? tApp("titleRegister")
+        : pathname.startsWith("/about") ? tApp("titleAbout")
+        : pathname.startsWith("/terms") ? tApp("titleTerms")
         : pathname.startsWith("/privacy") ? tApp("titlePrivacy")
         : pathname.startsWith("/account") ? "My Account"
         : pathname.startsWith("/dashboard") ? t("dashboard")
@@ -140,7 +143,7 @@ export default function Navbar() {
     const navItems = [
         { href: "/", label: t("home"), active: isHome, soon: false, beta: false },
         { href: "/calculator", label: t("calculator"), active: !isOfflineFallback && (pathname.startsWith("/calculator") || pathname.startsWith("/rates")), soon: false, beta: false },
-        { href: "/browse", label: t("browse"), active: !isOfflineFallback && (pathname.startsWith("/browse") || pathname.startsWith("/office") || pathname.startsWith("/district")), soon: false, beta: false },
+        { href: "/browse", label: t("browse"), active: !isOfflineFallback && (pathname.startsWith("/browse") || pathname.startsWith("/office") || pathname.startsWith("/place") || pathname.startsWith("/district")), soon: false, beta: false },
         { href: "/routing", label: t("routing"), active: !isOfflineFallback && pathname.startsWith("/routing"), soon: false, beta: true },
         { href: "/track", label: t("track"), active: !isOfflineFallback && pathname.startsWith("/track"), soon: false, beta: false },
         { href: "/blog", label: t("blog"), active: !isOfflineFallback && (pathname.startsWith("/blog") || pathname.startsWith("/news")), soon: false, beta: false },
@@ -224,7 +227,7 @@ export default function Navbar() {
                                 triggerHaptic("selection");
                                 setLocale(nextLocale);
                             }}
-                            className="tap inline-flex h-8 min-w-[36px] items-center justify-center rounded-full border border-border bg-card px-2.5 text-[11px] font-extrabold leading-none text-foreground shadow-[var(--shadow-elev-1)] hover:bg-muted/60"
+                            className="tap inline-flex h-9 min-w-[38px] items-center justify-center rounded-full border border-border bg-card px-2.5 text-[11px] font-extrabold leading-none text-foreground shadow-[var(--shadow-elev-1)] hover:bg-muted/60"
                         >
                             <span>{localeShort}</span>
                         </button>
@@ -235,19 +238,30 @@ export default function Navbar() {
                                 triggerHaptic("light");
                                 window.dispatchEvent(new CustomEvent("lpd:open-more-sheet"));
                             }}
-                            className="tap inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-[var(--shadow-elev-1)] hover:bg-muted/60"
+                            className="tap inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-[var(--shadow-elev-1)] hover:bg-muted/60"
                         >
-                            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                         </button>
-                        {session && (
+                        {session ? (
                             <Link
                                 href="/account"
                                 aria-label="My Account"
-                                className="tap inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-extrabold text-primary-foreground shadow-sm"
+                                className={cn(
+                                    "tap inline-flex h-9 w-9 items-center justify-center rounded-full bg-primary text-xs font-extrabold text-primary-foreground shadow-sm",
+                                    isAdmin && "ring-2 ring-secondary ring-offset-1 ring-offset-background"
+                                )}
                             >
                                 {user?.name?.charAt(0)?.toUpperCase() || (
-                                    <User className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <User className="h-4 w-4" aria-hidden="true" />
                                 )}
+                            </Link>
+                        ) : (
+                            <Link
+                                href="/login"
+                                aria-label={t("login")}
+                                className="tap inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-[var(--shadow-elev-1)] hover:bg-muted/60"
+                            >
+                                <User className="h-4 w-4" aria-hidden="true" />
                             </Link>
                         )}
                     </div>

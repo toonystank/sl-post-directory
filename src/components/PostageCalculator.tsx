@@ -20,6 +20,7 @@ import {
     Plane,
     Plus,
     Scale,
+    Share2,
     ShieldCheck,
     Ship,
     Stamp,
@@ -27,6 +28,7 @@ import {
     Truck,
     Zap,
 } from "lucide-react";
+import { showNativeToast } from "@/components/shell/NativeToast";
 import Postmark from "@/components/brand/Postmark";
 import CountryFlag from "@/components/brand/CountryFlag";
 import CountrySelector from "@/components/CountrySelector";
@@ -254,7 +256,7 @@ const ServiceCard = memo(function ServiceCard({
             className={cn(
                 "svc tap relative flex flex-col justify-between overflow-hidden rounded-[16px] border border-white/20 px-2.5 py-2 text-left text-white transition-transform min-h-[78px] md:min-h-[90px]",
                 selected &&
-                    "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+                    "ring-2 ring-foreground dark:ring-secondary ring-offset-2 ring-offset-background"
             )}
         >
             {topStripe && (
@@ -306,8 +308,8 @@ const ServiceCard = memo(function ServiceCard({
                 </p>
             </div>
 
-            <div className="mt-1.5 flex w-full items-center justify-between gap-1.5">
-                <span className="font-mono text-[14px] sm:text-[15px] md:text-lg font-black text-white tabular-nums leading-none shrink-0">
+            <div className="mt-1.5 flex w-full flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5">
+                <span className="font-mono text-[13.5px] sm:text-[15px] md:text-lg font-black text-white tabular-nums leading-none min-w-0">
                     {currency === "USD" ? (
                         <>
                             <span className="text-[11px] md:text-xs font-bold mr-px">{priceParts.symbol}</span>
@@ -718,22 +720,6 @@ export default function PostageCalculator({
         setDestination(mode);
         setWeightUnit("g");
         applyGramsWeight(nextW, "g");
-        setServiceId(
-            config.domesticServices.some((s) => s.id === "letter")
-                ? "letter"
-                : (config.domesticServices[0]?.id ?? "letter")
-        );
-        setRegistered(false);
-        setArReceipt(false);
-        setCodAmount("2500");
-        setEmsCountryCode(
-            config.emsCountries.some((c) => c.code === "GB")
-                ? "GB"
-                : (config.emsCountries[0]?.code ?? "GB")
-        );
-        setIntlTransport("air");
-        setIntlServiceId("ems");
-        setIntlRegistered(false);
         setShowCountryWhyNote(false);
         setReceiptExpanded(false);
     };
@@ -1136,9 +1122,16 @@ export default function PostageCalculator({
                                 }}
                                 className="tap w-full flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:border-foreground/50 hover:text-foreground transition-colors cursor-pointer"
                             >
-                                <span className="inline-flex items-center gap-1.5">
-                                    <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                    <span>{tc("expandMoreInfo")}</span>
+                                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                                    <Info className="w-3.5 h-3.5 shrink-0 text-[var(--c)]" aria-hidden="true" />
+                                    <span className="truncate text-foreground font-extrabold">
+                                        {banner.badgeLabel}
+                                        {banner.total !== null
+                                            ? ` · ${formatCurrencyAmount(banner.total, currency, lkrPerUsd)}`
+                                            : banner.error
+                                                ? ` · ${banner.error}`
+                                                : ""}
+                                    </span>
                                 </span>
                                 <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
                             </button>
@@ -1310,6 +1303,25 @@ export default function PostageCalculator({
                                                 </span>
                                             )}
                                             {banner.rightFooter && <span>{banner.rightFooter}</span>}
+                                            {banner.total !== null && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const text = `Sri Lanka Post (${banner.title}, ${formatWeightLabel(weightGrams)} -> ${banner.locationPill}): ${formatCurrencyAmount(banner.total!, currency, lkrPerUsd)}`;
+                                                        if (typeof navigator !== "undefined" && navigator.share) {
+                                                            void navigator.share({ title: "Sri Lanka Post Rate", text }).catch(() => {});
+                                                        } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+                                                            void navigator.clipboard.writeText(text);
+                                                            showNativeToast("Rate copied");
+                                                        }
+                                                    }}
+                                                    className="tap inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-bold text-foreground hover:bg-muted"
+                                                    aria-label="Share postage quote"
+                                                >
+                                                    <Share2 className="h-3 w-3" aria-hidden="true" />
+                                                    <span>Share</span>
+                                                </button>
+                                            )}
                                         </span>
                                     </div>
                                 </div>
@@ -1467,10 +1479,10 @@ export default function PostageCalculator({
                                 <Minus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
                             </button>
 
-                            <div className="flex items-center justify-center gap-1.5 px-2 h-full min-w-0">
-                                <label htmlFor={weightInputId} className="sr-only">
-                                    {tc("step1Title")}
-                                </label>
+                            <label
+                                htmlFor={weightInputId}
+                                className="flex items-center justify-center gap-1.5 px-2 h-full min-w-0 cursor-text"
+                            >
                                 <Scale
                                     className="w-3.5 h-3.5 text-muted-foreground shrink-0 pointer-events-none"
                                     aria-hidden="true"
@@ -1487,11 +1499,14 @@ export default function PostageCalculator({
                                     onChange={(e) => handleWeightTextChange(e.target.value)}
                                     placeholder={weightUnit === "kg" ? "1" : "20"}
                                     style={{ width: `${Math.max(3, (weightInputText || "20").length + 0.5)}ch` }}
-                                    className="h-full bg-transparent text-center font-mono text-[15px] md:text-base font-black text-foreground focus:outline-none tabular-nums"
+                                    className="h-full bg-transparent text-center font-mono text-base font-black text-foreground focus:outline-none tabular-nums"
                                 />
                                 <button
                                     type="button"
-                                    onClick={handleToggleWeightUnit}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        handleToggleWeightUnit();
+                                    }}
                                     aria-label={tc("switchWeightUnitAria")}
                                     className="tap rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-extrabold text-foreground hover:bg-muted shrink-0"
                                 >
@@ -1504,7 +1519,7 @@ export default function PostageCalculator({
                                             ({formatWeightLabel(weightGrams)})
                                         </span>
                                     )}
-                            </div>
+                            </label>
 
                             <button
                                 type="button"

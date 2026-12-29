@@ -53,6 +53,7 @@ interface NativeOffice {
     latitude: number | null;
     longitude: number | null;
     coordPrecision: string;
+    services: string[];
     controllingSlug: string;
     controllingName: string;
     controllingCode: string;
@@ -127,6 +128,7 @@ const nativeOffices: NativeOffice[] = rawOffices
                 typeof (o as RawOffice & { coordPrecision?: string | null }).coordPrecision === "string"
                     ? (o as RawOffice & { coordPrecision?: string | null }).coordPrecision || ""
                     : "",
+            services: Array.isArray(o.services) ? o.services.filter(Boolean) : [],
             controllingSlug: ctrl?.slug || "",
             controllingName: ctrl?.name?.trim() || "",
             controllingCode: ctrl ? normalizePostalCode(ctrl.postalCode) : "",
@@ -143,13 +145,13 @@ fs.writeFileSync(
 );
 console.log(`Exported ${nativeOffices.length} offices to offices.json`);
 
-// 1b. Copy compact all-Sri Lanka 66,533 villages/places dataset (.json.gz) into Android assets
+// 1b. Copy compact all-Sri Lanka 66,533 villages/places dataset (.gzbin so aapt2 never decompresses/strips)
 const placesGzSource = path.join(rootDir, "src", "data", "places-compact.json.gz");
 if (fs.existsSync(placesGzSource)) {
-    const destPlacesGz = path.join(assetsDir, "places_compact.json.gz");
+    const destPlacesGz = path.join(assetsDir, "places_compact.gzbin");
     fs.copyFileSync(placesGzSource, destPlacesGz);
     const sizeMb = (fs.statSync(destPlacesGz).size / (1024 * 1024)).toFixed(2);
-    console.log(`Copied places_compact.json.gz (${sizeMb} MB) into Android assets`);
+    console.log(`Copied places_compact.gzbin (${sizeMb} MB) into Android assets`);
 }
 
 // 2. Export exact 2026 postage tariff configuration

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -91,7 +93,9 @@ fun LoginScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(colors.background)
+            .navigationBarsPadding()
+            .imePadding(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -344,6 +348,31 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                         )
+                        if (mode == "register" && password.isNotEmpty()) {
+                            val score = listOf(
+                                password.length >= 8,
+                                password.any { it.isUpperCase() } && password.any { it.isLowerCase() },
+                                password.any { it.isDigit() },
+                                password.any { !it.isLetterOrDigit() } || password.length >= 12,
+                            ).count { it }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                repeat(4) { i ->
+                                    val barColor = when {
+                                        i >= score -> colors.muted
+                                        score <= 1 -> colors.primary
+                                        score == 2 -> colors.secondary
+                                        else -> colors.statusOpen
+                                    }
+                                    Box(modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(4.dp)).background(barColor))
+                                }
+                            }
+                            if (password.length < 8) {
+                                Text("Password must be at least 8 characters", color = colors.mutedForeground, fontSize = 11.sp)
+                            }
+                        }
                     }
 
                     if (mode == "login") {
@@ -397,7 +426,11 @@ fun LoginScreen(
                                 loading = false
                             }
                         },
-                        enabled = !loading && email.contains("@") && (mode == "forgot" || password.length >= 6) && (mode != "register" || name.trim().length >= 2),
+                        enabled = !loading && email.contains("@") && when (mode) {
+                            "forgot" -> true
+                            "register" -> name.trim().length >= 2 && password.length >= 8
+                            else -> password.isNotEmpty()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.primaryForeground),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(48.dp),

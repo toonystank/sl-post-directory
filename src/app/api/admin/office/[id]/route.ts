@@ -94,6 +94,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
         const sanitizedChildIds = controlledOfficesIds?.filter((cid) => cid !== id);
 
+        const hasDynamicFieldKeys = Object.keys(fields).some((key) => key.startsWith("field_"));
+        const shouldReplaceFields = Array.isArray(customFields) || hasDynamicFieldKeys;
+
         const newFields: { name: string; value: string; type: string; postOfficeId: string }[] = [];
         if (Array.isArray(customFields)) {
             for (const item of customFields) {
@@ -106,7 +109,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                     });
                 }
             }
-        } else {
+        } else if (hasDynamicFieldKeys) {
             try {
                 for (const item of extractValidatedDynamicFields(fields, 50)) {
                     newFields.push({
@@ -136,7 +139,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                 where: { id },
                 data: {
                     name,
-                    postalCode,
+                    ...(postalCode !== undefined && { postalCode }),
                     ...(operatingHours !== undefined && { operatingHours: operatingHours || null }),
                     ...(services !== undefined && { services }),
                     ...(rmsc !== undefined && { rmsc: rmsc || null }),
@@ -155,12 +158,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                 },
             });
 
-            await tx.postOfficeField.deleteMany({
-                where: { postOfficeId: id },
-            });
+            if (shouldReplaceFields) {
+                await tx.postOfficeField.deleteMany({
+                    where: { postOfficeId: id },
+                });
 
-            if (newFields.length > 0) {
-                await tx.postOfficeField.createMany({ data: newFields });
+                if (newFields.length > 0) {
+                    await tx.postOfficeField.createMany({ data: newFields });
+                }
             }
 
             if (

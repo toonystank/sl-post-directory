@@ -261,7 +261,8 @@ export function getPostOfficeStatus(
     locale: string = "en",
     is24Hour: boolean = false,
     operatingHours?: string | null,
-    now: Date = new Date()
+    now: Date = new Date(),
+    officeType?: string | null
 ): StatusResult {
     const colombo = getColomboTimeParts(now);
 
@@ -276,7 +277,7 @@ export function getPostOfficeStatus(
         };
     }
 
-    const parsed = parseOperatingHours(operatingHours, is24Hour);
+    const parsed = parseOperatingHours(operatingHours, is24Hour, officeType);
 
     if (parsed.is24Hour) {
         return { status: "open", label: "open24h" };

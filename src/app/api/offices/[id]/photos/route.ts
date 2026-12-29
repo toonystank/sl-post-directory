@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ALL_AUTH_ROLES, requireRole } from "@/lib/auth-guard";
 import { verifySameOrigin } from "@/lib/csrf";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp, rateLimiters, rateLimitHeaders } from "@/lib/rate-limiter";
@@ -6,6 +7,42 @@ import { extractUploadcareUuid } from "@/lib/security";
 import { verifyTurnstile } from "@/lib/turnstile";
 import { verifyAndStoreUploadcareFile, verifyUploadTicket } from "@/lib/uploadcare";
 import { photoUploadSchema } from "@/lib/validations";
+
+export async function GET(
+    _req: Request,
+    { params }: { params: Promise<{ id: string }> }
+) {
+    const { id } = await params;
+    const officeId = id?.trim();
+    if (!officeId || officeId.length > 64) {
+        return NextResponse.json({ error: "Invalid post office ID" }, { status: 400 });
+    }
+
+    const cacheHeaders = {
+        "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+    };
+
+    if (!hasDatabaseUrl) {
+        return NextResponse.json({ photos: [] }, { headers: cacheHeaders });
+    }
+
+    try {
+        const photos = await prisma.communityPhoto.findMany({
+            where: { postOfficeId: officeId, status: "APPROVED" },
+            orderBy: { createdAt: "desc" },
+            take: 24,
+            select: {
+                id: true,
+                url: true,
+                caption: true,
+                createdAt: true,
+            },
+        });
+        return NextResponse.json({ photos }, { headers: cacheHeaders });
+    } catch {
+        return NextResponse.json({ photos: [] }, { headers: cacheHeaders });
+    }
+}
 
 export async function POST(
     req: Request,
@@ -49,9 +86,12 @@ export async function POST(
         const ticketValid = uploadTicket ? verifyUploadTicket(uploadTicket, { officeId, ip }) : false;
 
         if (!ticketValid) {
-            const captcha = await verifyTurnstile(turnstileToken);
-            if (!captcha.ok) {
-                return NextResponse.json({ error: captcha.error }, { status: captcha.status });
+            const auth = await requireRole(ALL_AUTH_ROLES, req);
+            if (!auth.ok) {
+                const captcha = await verifyTurnstile(turnstileToken);
+                if (!captcha.ok) {
+                    return NextResponse.json({ error: captcha.error }, { status: captcha.status });
+                }
             }
         }
 

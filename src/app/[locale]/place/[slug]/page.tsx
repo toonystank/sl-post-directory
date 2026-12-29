@@ -216,7 +216,9 @@ export default async function PlaceDetailPage({
             <section className="border-b-2 border-foreground bg-card/50 paper-grain">
                 <div className="container mx-auto max-w-4xl px-4 py-6 md:py-10">
                     <div className="mb-4 flex items-center justify-between gap-2">
-                        <BackButton />
+                        <div className="hidden md:block">
+                            <BackButton />
+                        </div>
                         <nav
                             aria-label="Breadcrumb"
                             className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground overflow-x-auto"
@@ -312,7 +314,7 @@ export default async function PlaceDetailPage({
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
                                 <div className="inline-flex items-center gap-2 rounded-lg border-2 border-dashed border-foreground bg-secondary/20 px-3.5 py-2">
                                     <span className="font-mono text-xl sm:text-2xl font-black tracking-widest text-foreground">
                                         {recommendedCode}

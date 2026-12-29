@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
+  --breakpoint-xs: 25rem;
+
   /* Typography — Public Sans for UI, Archivo (condensed) for display, Plex Mono for codes.
      Sinhala / Tamil fall through to Noto via unicode-range, so they only download when used. */
   --font-sans: var(--font-body), var(--font-sinhala), var(--font-tamil), ui-sans-serif, system-ui, sans-serif;

@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AltRoute
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Inventory2
@@ -95,6 +96,7 @@ import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesEngine
 import com.toonystank.slpostdirectory.data.SmartPredictChip
 import com.toonystank.slpostdirectory.data.SmartSearchEngine
+import com.toonystank.slpostdirectory.data.StaffStationDto
 import com.toonystank.slpostdirectory.data.TrackingHistoryEntry
 import com.toonystank.slpostdirectory.data.countryFlagEmoji
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
@@ -104,6 +106,7 @@ import com.toonystank.slpostdirectory.ui.components.HeroBackgroundFlybyLayer
 import com.toonystank.slpostdirectory.ui.components.HomeSmartSearchComposer
 import com.toonystank.slpostdirectory.ui.components.PostalStripeBar
 import com.toonystank.slpostdirectory.ui.components.PostmarkStamp
+import com.toonystank.slpostdirectory.ui.components.RemoteImage
 import com.toonystank.slpostdirectory.ui.components.rememberHeroSceneController
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
@@ -147,11 +150,13 @@ fun HomeScreen(
     searchHistory: List<String>,
     currency: String,
     lkrPerUsd: Double,
+    staffStation: StaffStationDto? = null,
     onAddSearchHistory: (String) -> Unit,
     onRemoveSearchHistory: (String) -> Unit,
     onOpenCalculator: (mode: String, countryCode: String?, weightGrams: Int?, codAmount: Int?) -> Unit,
     onOpenBrowse: (query: String, division: String?, only24Hour: Boolean) -> Unit,
     onOpenNearMe: () -> Unit,
+    onOpenRouting: () -> Unit = {},
     onOpenOffice: (PostOfficeRecord) -> Unit,
     onOpenPlace: (PlaceRecord) -> Unit,
     onOpenTrack: (initialQuery: String?) -> Unit,
@@ -416,10 +421,15 @@ fun HomeScreen(
                         verticalAlignment = if (isWide) Alignment.CenterVertically else Alignment.Top,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val liveCountFmt = "%,d".format(totalOffices.coerceAtLeast(4036))
                             Text(
-                                text = strings.homeKicker
-                                    .replace("4,036 OFFICES", "%,d\u00A0OFFICES".format(totalOffices.coerceAtLeast(4036)))
-                                    .replace("4,036", "%,d".format(totalOffices.coerceAtLeast(4036))),
+                                text = if (staffStation != null) {
+                                    "STAFF DUTY STATION · ${staffStation.postalCode.ifBlank { staffStation.shortCode }}"
+                                } else {
+                                    strings.homeKicker
+                                        .replace("4,036 OFFICES", "$liveCountFmt\u00A0OFFICES")
+                                        .replace("4,036", liveCountFmt)
+                                },
                                 color = colors.primary,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = if (isWide) 11.sp else 9.5.sp,
@@ -429,7 +439,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = strings.homeHeadline,
+                                text = if (staffStation != null) "Dispatch from ${staffStation.name}" else strings.homeHeadline,
                                 color = colors.foreground,
                                 fontSize = if (isWide) 28.sp else 23.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -438,7 +448,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = strings.homeLede,
+                                text = strings.homeLede.replace("4,036", liveCountFmt),
                                 color = colors.mutedForeground,
                                 fontSize = if (isWide) 13.5.sp else 12.sp,
                                 lineHeight = if (isWide) 19.sp else 16.sp,
@@ -532,6 +542,43 @@ fun HomeScreen(
                     onOpenPlace(place)
                 },
             )
+        }
+
+        // 3b. Compact Near Me pill directly under Search Bar (matches Web HomeHero!)
+        item(key = "near_me_pill") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.card)
+                        .border(BorderStroke(1.dp, colors.border), CircleShape)
+                        .clickable { onOpenNearMe() }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MyLocation,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = when (strings.code) {
+                            "si" -> "මගේ ළඟම"
+                            "ta" -> "அருகில்"
+                            else -> "Near Me"
+                        },
+                        color = colors.foreground,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
         }
 
         // 4. Postal Utilities: 4-column row on tablet/landscape (>= 600dp), 2x2 grid on phones
@@ -655,7 +702,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Secondary Utilities: Directory & Postal News + Near Me (Offline GPS)
+                // Secondary Utilities: Directory & Postal News + Post Routes (Beta) — matches Web HomeHero!
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -674,75 +721,47 @@ fun HomeScreen(
                     )
                 }
 
-                // 1-Tap Near Me (Offline GPS across 4,036 offices & 66,533 villages)
+                // Full-width Post Routes [BETA] pill matching Web Home!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(colors.secondary.copy(alpha = if (colors.isDark) 0.22f else 0.34f))
-                        .border(BorderStroke(1.5.dp, colors.frame), RoundedCornerShape(14.dp))
-                        .clickable { onOpenNearMe() }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .background(colors.card)
+                        .border(BorderStroke(1.dp, colors.border), RoundedCornerShape(14.dp))
+                        .clickable { onOpenRouting() }
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.secondary)
-                                .border(1.dp, colors.frame, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MyLocation,
-                                contentDescription = null,
-                                tint = colors.secondaryForeground,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = when (strings.code) {
-                                    "si" -> "මගේ ළඟම තැපැල් කාර්යාල"
-                                    "ta" -> "எனக்கு அருகிலுள்ள அஞ்சல் நிலையங்கள்"
-                                    else -> "Near Me · Nearest Post Offices"
-                                },
-                                color = colors.foreground,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = when (strings.code) {
-                                    "si" -> "GPS මගින් ළඟම කාර්යාල සහ තැපැල් කේත සොයන්න"
-                                    "ta" -> "GPS மூலம் அருகிலுள்ள அஞ்சல் நிலையங்களைக் கண்டறியவும்"
-                                    else -> "Instant offline GPS lookup · 66,533 villages supported"
-                                },
-                                color = colors.mutedForeground,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.AltRoute,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "GPS",
+                        text = when (strings.code) {
+                            "si" -> "තැපැල් මාර්ග"
+                            "ta" -> "அஞ்சல் வழிகள்"
+                            else -> "Post Routes"
+                        },
                         color = colors.foreground,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "BETA",
+                        color = Color(0xFF9A6F00),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.card)
-                            .border(1.dp, colors.frame.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(colors.secondary.copy(alpha = 0.28f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -975,7 +994,7 @@ fun HomeScreen(
                 }
             }
 
-            val homeGuides = latestGuides.take(2)
+            val homeGuides = latestGuides.take(3)
             if (isWide && homeGuides.size > 1) {
                 item(key = "home_guides_row") {
                     Row(
@@ -1082,10 +1101,19 @@ private fun HomeGuidePreviewCard(
         shadowOffset = 3.dp,
         modifier = modifier.clickable(onClick = onClick),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (!guide.coverImage.isNullOrBlank()) {
+                com.toonystank.slpostdirectory.ui.components.RemoteImage(
+                    url = guide.coverImage,
+                    contentDescription = guide.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(128.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1134,6 +1162,7 @@ private fun HomeGuidePreviewCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            }
         }
     }
 }

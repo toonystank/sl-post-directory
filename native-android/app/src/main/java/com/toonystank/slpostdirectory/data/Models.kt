@@ -35,6 +35,7 @@ data class PostOfficeRecord(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val coordPrecision: String = "",
+    val services: List<String> = emptyList(),
     val controllingSlug: String = "",
     val controllingName: String = "",
     val controllingCode: String = "",
@@ -117,6 +118,8 @@ data class ExtraFees(
     val arReceipt: Int = 100,
     val cod: Int = 50,
     val foreignRegisteredPost: Int = 870,
+    val vpp: Int = 50,
+    val postcard: Int = 40,
 )
 
 @Immutable
@@ -153,7 +156,13 @@ data class GuideArticle(
     val tags: List<String> = emptyList(),
     val featured: Boolean = false,
     val bodyMarkdown: String = "",
+    val contentHtml: String = "",
+    val coverImage: String? = null,
+    val coverCaption: String? = null,
+    val sourceUrl: String? = null,
     val sourceDomain: String = "lankapost",
+    val author: String = "",
+    val availableLocales: List<String> = emptyList(),
     val externalUrl: String = "",
 )
 
@@ -171,6 +180,7 @@ data class TrackingEventItem(
     val dateTime: String = "",
     val title: String = "",
     val location: String = "",
+    val officeQuery: String? = null,
     val remarks: String = "",
 )
 
@@ -190,16 +200,20 @@ data class UnifiedTrackingResult(
     val statusLabel: String = "",
     val statusCategory: String = "in_transit",
     val acceptingOffice: String? = null,
+    val acceptingOfficeQuery: String? = null,
     val dateAccepted: String? = null,
     val deliveryOffice: String? = null,
+    val deliveryOfficeQuery: String? = null,
     val receivedDate: String? = null,
     val deliveredDate: String? = null,
     val settledOffice: String? = null,
+    val settledOfficeQuery: String? = null,
     val settledDate: String? = null,
     val originCountry: String? = null,
     val destinationCountry: String? = null,
     val mailClass: String? = null,
     val deliveryEstimate: String? = null,
+    val notices: List<String> = emptyList(),
     val extraFields: List<TrackingExtraField> = emptyList(),
     val events: List<TrackingEventItem> = emptyList(),
     val steps: List<TrackingStep> = emptyList(),
@@ -226,4 +240,35 @@ data class UpstreamHealthStatus(
     val slpSlow: Boolean = false,
     val upuOk: Boolean = true,
     val upuSlow: Boolean = false,
+)
+
+@Immutable
+@Serializable
+data class CommunityPhotoDto(
+    val id: String = "",
+    val url: String = "",
+    val caption: String? = null,
+    val createdAt: String = "",
+)
+
+@Immutable
+@Serializable
+data class OfficeReviewDto(
+    val id: String = "",
+    val rating: Int = 5,
+    val content: String = "",
+    val authorName: String = "",
+    val createdAt: String = "",
+)
+
+@Immutable
+@Serializable
+data class StaffStationDto(
+    val id: String = "",
+    val slug: String = "",
+    val name: String = "",
+    val postalCode: String = "",
+    val shortCode: String = "",
+    val division: String = "",
+    val rmsc: String = "",
 )

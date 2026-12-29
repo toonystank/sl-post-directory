@@ -29,6 +29,7 @@ data class UserProfileDto(
     val preferredCurrency: String = "LKR",
     val emailVerified: Boolean = false,
     val twoFactorEnabled: Boolean = false,
+    val backupCodeCount: Int = 0,
     val mailRoutingBetaEnabled: Boolean = false,
     val mailRoutingBetaAvailable: Boolean = true,
     val mailRoutingSelfOptIn: Boolean = true,
@@ -41,6 +42,15 @@ data class UserProfileDto(
     val isAdminPlus: Boolean get() = role in setOf("ADMIN", "SUPER_ADMIN")
     val isSuperAdmin: Boolean get() = role == "SUPER_ADMIN"
 }
+
+@Immutable
+@Serializable
+data class TwoFactorSetupDto(
+    val qrCodeUrl: String = "",
+    val secret: String = "",
+    val otpauthUri: String = "",
+    val backupCodes: List<String> = emptyList(),
+)
 
 @Immutable
 @Serializable
@@ -176,6 +186,25 @@ data class AdminSummaryStatsDto(
 
 @Immutable
 @Serializable
+data class AdminActivityLogDto(
+    val id: String = "",
+    val action: String = "",
+    val details: String? = null,
+    val createdAt: String = "",
+    val user: AdminActorRefDto? = null,
+)
+
+@Immutable
+@Serializable
+data class AdminSummaryResponseDto(
+    val stats: AdminSummaryStatsDto = AdminSummaryStatsDto(),
+    val priorityEdits: List<AdminEditRequestDto> = emptyList(),
+    val pendingPhotosList: List<AdminPhotoDto> = emptyList(),
+    val recentActivity: List<AdminActivityLogDto> = emptyList(),
+)
+
+@Immutable
+@Serializable
 data class AdminEditFieldDto(
     val name: String = "",
     val value: String = "",
@@ -254,9 +283,28 @@ data class AdminOfficeRowDto(
     val postalCode: String = "",
     val operatingHours: String? = null,
     val rmsc: String? = null,
+    val services: List<String> = emptyList(),
     val latitude: Double? = null,
     val longitude: Double? = null,
     val coordPrecision: String? = null,
+)
+
+@Immutable
+@Serializable
+data class AdminOfficeDetailDto(
+    val id: String = "",
+    val slug: String = "",
+    val name: String = "",
+    val postalCode: String = "",
+    val operatingHours: String? = null,
+    val rmsc: String? = null,
+    val services: List<String> = emptyList(),
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val coordPrecision: String? = null,
+    val fields: List<AdminEditFieldDto> = emptyList(),
+    val controllingOffice: AdminEditOfficeRefDto? = null,
+    val controlledOffices: List<AdminEditOfficeRefDto> = emptyList(),
 )
 
 @Immutable
@@ -284,8 +332,45 @@ data class AdminPlaceRowDto(
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
     val coordPrecision: String = "EXACT_POINT",
+    val population: Int = 0,
     val indexable: Boolean = false,
     val nearestOffices: List<AdminPlaceNearestDto> = emptyList(),
+)
+
+@Immutable
+@Serializable
+data class AdminBlogPostDto(
+    val id: String = "",
+    val slug: String = "",
+    val title: String = "",
+    val excerpt: String = "",
+    val contentHtml: String = "",
+    val titleSi: String? = null,
+    val excerptSi: String? = null,
+    val contentHtmlSi: String? = null,
+    val titleTa: String? = null,
+    val excerptTa: String? = null,
+    val contentHtmlTa: String? = null,
+    val category: String = "GUIDE",
+    val tags: List<String> = emptyList(),
+    val featured: Boolean = false,
+    val published: Boolean = true,
+    val coverImage: String? = null,
+    val coverCaption: String? = null,
+    val sourceUrl: String? = null,
+    val author: String = "",
+    val date: String = "",
+    val readingTime: Int = 3,
+)
+
+@Immutable
+@Serializable
+data class SiteVariableDto(
+    val id: String = "",
+    val key: String = "",
+    val value: String = "",
+    val description: String? = null,
+    val updatedAt: String = "",
 )
 
 @Immutable
@@ -350,10 +435,6 @@ data class PlaceRecord(
     val gnCode: String,
     val nearestOffices: List<VillageNearestOffice>,
 ) {
-    /**
-     * Resolves the effective postal code for the #1 nearest office (honoring its
-     * Controlling Office's delivery postcode when the nearest SPO is Non-Delivery).
-     */
     fun resolveEffectivePrimary(): Triple<VillageNearestOffice?, String, String?> {
         val primary = nearestOffices.firstOrNull() ?: return Triple(null, "", null)
         val office = primary.office

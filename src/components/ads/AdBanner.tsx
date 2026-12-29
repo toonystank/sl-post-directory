@@ -6,7 +6,7 @@ import { usePathname } from "@/navigation";
 import { stripLocalePrefix } from "@/lib/locale";
 import { useAds } from "./AdManager";
 
-const HIDDEN_ON = ["/login", "/register", "/dashboard"];
+const HIDDEN_ON = ["/login", "/register", "/forgot-password", "/reset-password", "/dashboard"];
 
 type WindowWithCapacitor = Window & {
     Capacitor?: { isNativePlatform?: () => boolean };

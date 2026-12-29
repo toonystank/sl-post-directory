@@ -18,6 +18,7 @@ export default async function UserManagementPage() {
     const rawUsers = hasDatabaseUrl
         ? await prisma.user.findMany({
               orderBy: [{ createdAt: "desc" }],
+              take: 200,
               select: {
                   id: true,
                   name: true,

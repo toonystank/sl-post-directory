@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
@@ -14,11 +15,16 @@ import java.util.concurrent.TimeUnit
 class NewsRepository(
     private val context: Context,
     private val getBaseUrl: () -> String,
+    private val prefs: AppPreferences? = null,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
     @Volatile
@@ -35,23 +41,41 @@ class NewsRepository(
         }
     }
 
-    suspend fun fetchLiveAndMerged(): List<GuideArticle> {
+    /**
+     * Fetches full localized rich articles (HTML body, coverImage, sourceUrl, SI/TA) from /api/news,
+     * falling back cleanly to locally cached API JSON, /rss.xml, and bundled offline guides.
+     */
+    suspend fun fetchLiveAndMerged(locale: String = "en"): List<GuideArticle> {
         val local = loadBundledGuides()
-        val rssItems = fetchRssItems()
-        if (rssItems.isEmpty()) return local
+        val apiItems = fetchApiNews(locale)
+        if (apiItems.isNotEmpty()) {
+            return mergeLists(apiItems, local)
+        }
 
+        // Offline cached API payload
+        val cachedRaw = prefs?.getCachedNewsJson(locale)
+        if (!cachedRaw.isNullOrBlank()) {
+            val cached = parseApiNewsJson(cachedRaw)
+            if (cached.isNotEmpty()) return mergeLists(cached, local)
+        }
+
+        // Legacy fallback to /rss.xml
+        val rssItems = fetchRssItems()
+        if (rssItems.isNotEmpty()) return mergeLists(rssItems, local)
+        return local
+    }
+
+    private fun mergeLists(primary: List<GuideArticle>, local: List<GuideArticle>): List<GuideArticle> {
         val seen = LinkedHashSet<String>()
         val merged = mutableListOf<GuideArticle>()
-        for (item in rssItems) {
-            val localMatch = local.firstOrNull { it.slug == item.slug || it.title.equals(item.title, ignoreCase = true) }
+        for (item in primary) {
+            val localMatch = local.firstOrNull { it.slug == item.slug }
             val combined = if (localMatch != null) {
-                localMatch.copy(
-                    externalUrl = item.externalUrl.ifBlank { localMatch.externalUrl },
-                    category = item.category.ifBlank { localMatch.category },
+                item.copy(
+                    bodyMarkdown = item.bodyMarkdown.ifBlank { localMatch.bodyMarkdown },
+                    tags = item.tags.ifEmpty { localMatch.tags },
                 )
-            } else {
-                item
-            }
+            } else item
             if (seen.add(combined.slug)) merged.add(combined)
         }
         for (item in local) {
@@ -60,10 +84,81 @@ class NewsRepository(
         return merged
     }
 
+    private suspend fun fetchApiNews(locale: String): List<GuideArticle> = withContext(Dispatchers.IO) {
+        runCatching {
+            val loc = if (locale == "si" || locale == "ta") locale else "en"
+            val url = "${getBaseUrl().trim().trimEnd('/')}/api/news?locale=$loc"
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "LankaPostAndroid/3.0")
+                .get()
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@runCatching emptyList()
+                val raw = res.body?.string() ?: return@runCatching emptyList()
+                val parsed = parseApiNewsJson(raw)
+                if (parsed.isNotEmpty()) {
+                    prefs?.setCachedNewsJson(loc, raw)
+                }
+                parsed
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseApiNewsJson(raw: String): List<GuideArticle> {
+        return runCatching {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("articles") ?: return emptyList()
+            val list = ArrayList<GuideArticle>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val tagsArr = o.optJSONArray("tags")
+                val tags = buildList {
+                    if (tagsArr != null) {
+                        for (j in 0 until tagsArr.length()) {
+                            tagsArr.optString(j).takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                }
+                val locArr = o.optJSONArray("availableLocales")
+                val availLocales = buildList {
+                    if (locArr != null) {
+                        for (j in 0 until locArr.length()) {
+                            locArr.optString(j).takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                }
+                val slug = o.optString("slug")
+                if (slug.isBlank()) continue
+                list.add(
+                    GuideArticle(
+                        slug = slug,
+                        title = o.optString("title"),
+                        excerpt = o.optString("excerpt"),
+                        date = o.optString("date"),
+                        readingTime = o.optInt("readingTime", 3).coerceAtLeast(1),
+                        category = o.optString("category", "GUIDE"),
+                        tags = tags,
+                        featured = o.optBoolean("featured", false),
+                        contentHtml = o.optString("contentHtml"),
+                        coverImage = o.optString("coverImage").takeIf { it.isNotBlank() && it != "null" },
+                        coverCaption = o.optString("coverCaption").takeIf { it.isNotBlank() && it != "null" },
+                        sourceUrl = o.optString("sourceUrl").takeIf { it.isNotBlank() && it != "null" },
+                        sourceDomain = o.optString("sourceDomain").takeIf { it.isNotBlank() && it != "null" } ?: "lankapost",
+                        author = o.optString("author"),
+                        availableLocales = availLocales,
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
     private suspend fun fetchRssItems(): List<GuideArticle> = withContext(Dispatchers.IO) {
         runCatching {
             val url = "${getBaseUrl().trim().trimEnd('/')}/rss.xml"
-            val req = Request.Builder().url(url).header("User-Agent", "LankaPostAndroid/2.0").get().build()
+            val req = Request.Builder().url(url).header("User-Agent", "LankaPostAndroid/3.0").get().build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return@runCatching emptyList()
                 val xmlText = res.body?.string() ?: return@runCatching emptyList()
@@ -128,7 +223,7 @@ class NewsRepository(
                                     readingTime = (cleanDesc.split(" ").size / 180).coerceAtLeast(2),
                                     category = category,
                                     tags = listOf(category),
-                                    featured = category == "ALERT",
+                                    featured = false,
                                     bodyMarkdown = cleanDesc,
                                     sourceDomain = "live",
                                     externalUrl = link.trim(),

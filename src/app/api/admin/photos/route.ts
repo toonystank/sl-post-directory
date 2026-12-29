@@ -13,6 +13,35 @@ function revalidateOfficePages(slug: string) {
     revalidatePath(`/ta/office/${slug}`);
 }
 
+export async function GET(req: Request) {
+    try {
+        const auth = await requireRole(["ADMIN", "SUPER_ADMIN", "MODERATOR"], req);
+        if (!auth.ok) {
+            return auth.response;
+        }
+
+        const url = new URL(req.url);
+        const statusParam = url.searchParams.get("status")?.toUpperCase();
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 60, 1), 100);
+
+        const photos = await prisma.communityPhoto.findMany({
+            where: statusParam === "PENDING" || statusParam === "APPROVED" ? { status: statusParam } : undefined,
+            orderBy: { createdAt: "desc" },
+            take: limit,
+            include: {
+                postOffice: {
+                    select: { id: true, name: true, postalCode: true, slug: true },
+                },
+            },
+        });
+
+        return NextResponse.json({ photos }, { headers: { "Cache-Control": "no-store" } });
+    } catch (error) {
+        console.error("Photo List API Error:", error);
+        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    }
+}
+
 export async function PATCH(req: Request) {
     try {
         const csrf = verifySameOrigin(req);

@@ -288,7 +288,7 @@ export default function TiptapRichEditor({
     return (
         <div className="rounded-md border-2 border-foreground bg-card overflow-hidden">
             {/* Single-row sticky horizontally scrollable mobile-first toolbar */}
-            <div className="sticky top-14 md:top-0 z-20 flex items-center gap-1 overflow-x-auto scrollbar-hide border-b border-border bg-muted/70 px-2 py-1.5">
+            <div className="sticky top-[calc(60px+env(safe-area-inset-top))] md:top-0 z-20 flex items-center gap-1 overflow-x-auto scrollbar-hide border-b border-border bg-muted/95 backdrop-blur-sm px-2 py-1.5">
                 <ToolbarButton
                     disabled={!editorReady}
                     active={editor?.isActive("heading", { level: 2 })}

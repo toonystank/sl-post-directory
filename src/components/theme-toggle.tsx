@@ -6,7 +6,9 @@ import { useTheme } from "next-themes";
 
 import { Button } from "@/components/ui/button";
 
-export function ThemeToggle() {
+import { cn } from "@/lib/utils";
+
+export function ThemeToggle({ tone = "default" }: { tone?: "default" | "dark" }) {
     const { resolvedTheme, setTheme } = useTheme();
     const [mounted, setMounted] = React.useState(false);
 
@@ -36,11 +38,16 @@ export function ThemeToggle() {
             data-testid="theme-toggle"
             aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
             title={isDark ? "Switch to light theme" : "Switch to dark theme"}
-            className="border-2 border-foreground bg-card hover:bg-secondary/35 rounded-full size-7 sm:size-8 overflow-hidden relative shrink-0 shadow-[0_1px_0_0_hsl(var(--foreground))]"
+            className={cn(
+                "overflow-hidden relative shrink-0",
+                tone === "dark"
+                    ? "h-9 w-9 rounded-xl border border-white/15 bg-white/[0.06] text-white hover:bg-white/15 hover:text-white"
+                    : "border-2 border-foreground bg-card hover:bg-secondary/35 rounded-full size-8 shadow-[0_1px_0_0_hsl(var(--foreground))]"
+            )}
             onClick={handleToggle}
         >
-            <Sun className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-foreground transition-all duration-300 rotate-0 scale-100 dark:-rotate-180 dark:scale-0" />
-            <Moon className="absolute h-3.5 w-3.5 sm:h-4 sm:w-4 text-secondary transition-all duration-300 rotate-180 scale-0 dark:rotate-0 dark:scale-100" />
+            <Sun className={cn("h-4 w-4 transition-all duration-300 rotate-0 scale-100 dark:-rotate-180 dark:scale-0", tone === "dark" ? "text-[#F5B700]" : "text-foreground")} />
+            <Moon className={cn("absolute h-4 w-4 transition-all duration-300 rotate-180 scale-0 dark:rotate-0 dark:scale-100", tone === "dark" ? "text-[#F5B700]" : "text-secondary")} />
             <span className="sr-only">
                 {isDark ? "Switch to light theme" : "Switch to dark theme"}
             </span>

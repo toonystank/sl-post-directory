@@ -63,8 +63,9 @@ export async function POST(req: Request) {
         return NextResponse.json(
             {
                 qrCodeUrl,
+                secret,
+                otpauthUri: otpauth,
                 backupCodes: plaintextCodes,
-                // NOTE: secret is intentionally NOT returned to the client
             },
             { headers: { ...rateLimitHeaders(rateLimit), "Cache-Control": "no-store" } }
         );

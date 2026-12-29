@@ -387,7 +387,7 @@ export default function NewsStudioEditor({
     return (
         <div className="space-y-5 max-w-4xl mx-auto">
             {/* Sticky Studio Action Bar */}
-            <div className="rounded-md border-2 border-foreground bg-card p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 shadow-[3px_3px_0_0_hsl(var(--foreground))]">
+            <div className="sticky top-[calc(60px+env(safe-area-inset-top))] md:top-2 z-30 rounded-xl border border-border bg-card/95 backdrop-blur-md p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
                 <div className="flex items-center gap-2.5">
                     <Link
                         href="/dashboard/news"

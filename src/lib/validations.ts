@@ -160,7 +160,7 @@ export const createOfficeSchema = z.object({
 // Update Office Payload (Admin)
 export const updateOfficeSchema = z.object({
     name: z.string().trim().min(2, "Office name must be at least 2 characters").max(100),
-    postalCode: z.string().trim().min(1, "Postal code is required").max(20),
+    postalCode: z.string().trim().max(20).optional().default(""),
     operatingHours: z.string().trim().max(200).nullable().optional(),
     services: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
     rmsc: z.string().trim().max(120).nullable().optional(),

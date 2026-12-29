@@ -5,7 +5,7 @@ import { Link, usePathname } from "@/navigation";
 import StampLogo from "@/components/brand/StampLogo";
 import { stripLocalePrefix } from "@/lib/locale";
 
-const HIDDEN_ON = ["/login", "/register", "/dashboard"];
+const HIDDEN_ON = ["/login", "/register", "/forgot-password", "/reset-password", "/dashboard"];
 
 /** Desktop footer (hidden on mobile — the More sheet carries this info there). */
 export default function SiteFooter() {

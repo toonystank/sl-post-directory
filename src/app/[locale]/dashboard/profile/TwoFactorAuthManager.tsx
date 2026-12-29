@@ -22,6 +22,8 @@ export default function TwoFactorAuthManager({
 
     const [setupStep, setSetupStep] = useState<"idle" | "qr" | "backup">("idle");
     const [qrCodeUrl, setQrCodeUrl] = useState("");
+    const [manualSecret, setManualSecret] = useState("");
+    const [otpauthUri, setOtpauthUri] = useState("");
     const [newBackupCodes, setNewBackupCodes] = useState<string[]>([]);
     const [tokenInput, setTokenInput] = useState("");
     const [loading, setLoading] = useState(false);
@@ -37,12 +39,16 @@ export default function TwoFactorAuthManager({
             const res = await fetch("/api/user/2fa/setup", { method: "POST" });
             const data = (await res.json()) as {
                 qrCodeUrl: string;
+                secret?: string;
+                otpauthUri?: string;
                 backupCodes: string[];
                 error?: string;
             };
 
             if (res.ok) {
                 setQrCodeUrl(data.qrCodeUrl);
+                setManualSecret(data.secret || "");
+                setOtpauthUri(data.otpauthUri || "");
                 setNewBackupCodes(data.backupCodes);
                 setSetupStep("qr");
             } else {
@@ -301,10 +307,36 @@ export default function TwoFactorAuthManager({
 
                 <div className="space-y-5 flex-1 w-full">
                     <div className="space-y-2">
-                        <p className="label-mono">Step 1 · Scan QR Code</p>
+                        <p className="label-mono">Step 1 · Scan QR or Enter Setup Key</p>
                         <p className="text-sm text-muted-foreground">
-                            Scan this QR code using Google Authenticator, Authy, or 1Password:
+                            Scan with Google Authenticator, Authy, or 1Password — or copy the key below if setting up on this phone:
                         </p>
+                        {manualSecret && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <code className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 font-mono text-xs font-bold tracking-wider break-all">
+                                    {manualSecret}
+                                </code>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => copyToClipboard(manualSecret, "Setup key copied")}
+                                    className="h-9 rounded-lg font-bold"
+                                >
+                                    <Copy className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                                    Copy Key
+                                </Button>
+                                {otpauthUri && (
+                                    <a
+                                        href={otpauthUri}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/15"
+                                    >
+                                        <Key className="w-3.5 h-3.5" aria-hidden="true" />
+                                        Open Authenticator
+                                    </a>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <div className="space-y-2">

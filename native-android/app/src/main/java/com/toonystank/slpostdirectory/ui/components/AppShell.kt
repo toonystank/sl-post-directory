@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Tune
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.AuthSessionState
+import com.toonystank.slpostdirectory.data.StaffStationDto
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 
@@ -66,10 +68,12 @@ fun MobileTopAppBar(
     subPageTitle: String = "",
     currency: String,
     authSession: AuthSessionState = AuthSessionState(),
+    staffStation: StaffStationDto? = null,
     onBack: () -> Unit,
     onLogoClick: () -> Unit,
-    onToggleCurrency: () -> Unit,
+    onSetCurrency: (String) -> Unit,
     onCycleLocale: () -> Unit,
+    onOpenStaffStation: () -> Unit = {},
     onOpenAccountOrLogin: () -> Unit = {},
     onOpenMore: () -> Unit,
 ) {
@@ -100,7 +104,7 @@ fun MobileTopAppBar(
                 .height(54.dp)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!isSubPage && currentTab == AppTab.HOME) {
                 StampLogo(
@@ -144,34 +148,79 @@ fun MobileTopAppBar(
                 )
             }
 
-            if (!isSubPage && currentTab == AppTab.RATES) {
-                Box(
+            // Optional Staff Duty Station Origin Pill (matches Web Navbar)
+            if (staffStation != null && !(!isSubPage && currentTab == AppTab.RATES)) {
+                val shortLbl = staffStation.shortCode.ifBlank {
+                    if (staffStation.name.length > 7) "${staffStation.name.take(6)}…" else staffStation.name
+                }
+                Row(
                     modifier = Modifier
-                        .height(32.dp)
+                        .height(34.dp)
                         .clip(CircleShape)
-                        .background(colors.card)
-                        .border(BorderStroke(1.dp, colors.border), CircleShape)
+                        .background(colors.statusOpen.copy(alpha = 0.14f))
+                        .border(1.dp, colors.statusOpen.copy(alpha = 0.45f), CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleCurrency()
+                            onOpenStaffStation()
                         }
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    Icon(Icons.Outlined.LocationOn, null, tint = colors.statusOpen, modifier = Modifier.size(13.dp))
                     Text(
-                        text = if (currency == "USD") "$ USD" else "Rs LKR",
-                        color = colors.foreground,
+                        text = shortLbl,
+                        color = colors.statusOpen,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
                     )
                 }
             }
 
-            // Instant EN / සිං / த Language Cycler
+            // Segmented Currency Switcher matching Web ("Rs. LKR | $ USD") on Rates tab
+            if (!isSubPage && currentTab == AppTab.RATES) {
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(colors.card)
+                        .border(BorderStroke(1.dp, colors.border), CircleShape)
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf("LKR" to "Rs. LKR", "USD" to "$ USD").forEach { (code, lbl) ->
+                        val active = currency == code
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(CircleShape)
+                                .background(if (active) colors.foreground else Color.Transparent)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetCurrency(code)
+                                }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = lbl,
+                                color = if (active) colors.background else colors.mutedForeground,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Exact Web right-side order: [EN] -> [Settings] -> [Avatar]
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .height(34.dp)
                     .clip(CircleShape)
                     .background(colors.card)
                     .border(BorderStroke(1.dp, colors.border), CircleShape)
@@ -190,46 +239,10 @@ fun MobileTopAppBar(
                 )
             }
 
-            // Account / Avatar Button
+            // More / Settings Sheet Button (before Avatar, matching Web)
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(if (authSession.isLoggedIn) colors.primary else colors.card)
-                    .border(
-                        BorderStroke(
-                            if (authSession.isStaff) 1.8.dp else 1.dp,
-                            if (authSession.isStaff) Color(0xFFF5B700) else colors.border,
-                        ),
-                        CircleShape,
-                    )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenAccountOrLogin()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (authSession.isLoggedIn) {
-                    Text(
-                        text = authSession.user?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.PersonOutline,
-                        contentDescription = "Sign In",
-                        tint = colors.foreground,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-
-            // More Sheet Button
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .background(colors.card)
                     .border(BorderStroke(1.dp, colors.border), CircleShape)
@@ -246,6 +259,42 @@ fun MobileTopAppBar(
                     modifier = Modifier.size(16.dp),
                 )
             }
+
+            // Account / Avatar Button (rightmost, matching Web)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (authSession.isLoggedIn) colors.primary else colors.card)
+                    .border(
+                        BorderStroke(
+                            if (authSession.isStaff) 1.8.dp else 1.dp,
+                            if (authSession.isStaff) colors.secondary else colors.border,
+                        ),
+                        CircleShape,
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenAccountOrLogin()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (authSession.isLoggedIn) {
+                    Text(
+                        text = authSession.user?.name?.firstOrNull()?.uppercaseChar()?.toString() ?: "U",
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.PersonOutline,
+                        contentDescription = "Sign In",
+                        tint = colors.foreground,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
         HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.75f))
     }
@@ -259,7 +308,7 @@ private data class TabItemSpec(
 
 @Composable
 fun MobileBottomTabBar(
-    currentTab: AppTab,
+    currentTab: AppTab?,
     hasActiveParcel: Boolean,
     onSelectTab: (AppTab) -> Unit,
 ) {
@@ -283,7 +332,7 @@ fun MobileBottomTabBar(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider(thickness = 1.dp, color = colors.border)
-        val activeIndex = items.indexOfFirst { it.tab == currentTab }.coerceAtLeast(0)
+        val activeIndex = currentTab?.let { t -> items.indexOfFirst { it.tab == t } } ?: -1
         BoxWithConstraints(
             modifier = Modifier
                 .widthIn(max = 640.dp)
@@ -293,22 +342,22 @@ fun MobileBottomTabBar(
         ) {
             val slotWidth = maxWidth / items.size
             val pillWidth = 48.dp
-            val pillOffsetX by animateDpAsState(
-                targetValue = slotWidth * activeIndex + (slotWidth - pillWidth) / 2,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
-                label = "slidingTabPill",
-            )
-
-            // Spring-sliding Pillar-Box Yellow active capsule (GPU translationX — zero relayout!)
-            Box(
-                modifier = Modifier
-                    .padding(top = 7.dp)
-                    .graphicsLayer { translationX = pillOffsetX.toPx() }
-                    .width(pillWidth)
-                    .height(28.dp)
-                    .clip(CircleShape)
-                    .background(colors.secondary),
-            )
+            if (activeIndex >= 0) {
+                val pillOffsetX by animateDpAsState(
+                    targetValue = slotWidth * activeIndex + (slotWidth - pillWidth) / 2,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+                    label = "slidingTabPill",
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 7.dp)
+                        .graphicsLayer { translationX = pillOffsetX.toPx() }
+                        .width(pillWidth)
+                        .height(28.dp)
+                        .clip(CircleShape)
+                        .background(colors.secondary),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth().height(62.dp),

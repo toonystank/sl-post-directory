@@ -7,18 +7,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-
-private val SMART_WEIGHT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(kg|g|grams?)\b""")
-private val SMART_COD_AMT_REGEX = Regex("""\b(\d{1,3}(?:,\d{3})+|\d{3,})\b""")
-private val SMART_SPACE_REGEX = Regex("""\s+""")
-private val COUNTRY_ALIASES = mapOf(
-    "uk" to "GB", "england" to "GB", "london" to "GB", "britain" to "GB",
-    "usa" to "US", "us" to "US", "america" to "US",
-    "uae" to "AE", "dubai" to "AE", "aus" to "AU", "aussie" to "AU",
-)
 
 @Immutable
 data class PostageQuoteResult(
@@ -60,35 +57,114 @@ data class CodQuoteResult(
 )
 
 @Immutable
-data class SmartRatePreview(
-    val kind: String, // "intl" | "cod" | "local"
-    val countryCode: String? = null,
-    val countryName: String? = null,
-    val weightGrams: Int = 500,
-    val codAmount: Int = 2500,
-    val items: List<Pair<String, Int>> = emptyList(),
+data class ServiceTagline(
+    val name: String,
+    val shortName: String,
+    val cardHint: String,
 )
 
 /**
- * Exact Kotlin port of Sri Lanka Post 2026 Tariff Calculator from src/lib/postage-rates.ts.
+ * Exact Kotlin port of Sri Lanka Post 2026 Tariff Calculator (src/lib/postage-rates.ts + calculator-ui.ts + country-search.ts)
+ * with live /api/public/config rate-override synchronization and locale-safe formatting.
  */
 class RatesEngine(private val context: Context) {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .build()
 
     @Volatile
     private var cachedBundle: RatesAssetBundle? = null
 
     @OptIn(ExperimentalSerializationApi::class)
-    suspend fun loadBundle(): RatesAssetBundle {
+    suspend fun loadBundle(prefs: AppPreferences? = null): RatesAssetBundle {
         cachedBundle?.let { return it }
         return withContext(Dispatchers.IO) {
             cachedBundle?.let { return@withContext it }
-            val bundle = context.assets.open("rates_2026.json").buffered(8 * 1024).use { stream ->
+            val baseBundle = context.assets.open("rates_2026.json").buffered(8 * 1024).use { stream ->
                 json.decodeFromStream<RatesAssetBundle>(stream)
             }
-            cachedBundle = bundle
-            bundle
+            val merged = prefs?.getCachedRateConfigJson()?.let { applyRateVariables(baseBundle, it) } ?: baseBundle
+            cachedBundle = merged
+            merged
         }
+    }
+
+    /**
+     * Fetches live DB tariff overrides from /api/public/config so admin rate edits reflect on Android too.
+     */
+    suspend fun syncLiveConfig(baseUrl: String, prefs: AppPreferences): RatesAssetBundle {
+        val current = loadBundle(prefs)
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val url = "${baseUrl.trim().trimEnd('/')}/api/public/config"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "LankaPostAndroid/3.0")
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@runCatching current
+                    val raw = res.body?.string() ?: return@runCatching current
+                    val root = JSONObject(raw)
+                    val varsArr = root.optJSONArray("rateVariables") ?: return@runCatching current
+                    if (varsArr.length() == 0) return@runCatching current
+                    val varsStr = varsArr.toString()
+                    prefs.setCachedRateConfigJson(varsStr)
+                    val updated = applyRateVariables(current, varsStr)
+                    cachedBundle = updated
+                    updated
+                }
+            }.getOrDefault(current)
+        }
+    }
+
+    private fun applyRateVariables(base: RatesAssetBundle, varsJsonArray: String): RatesAssetBundle {
+        return runCatching {
+            val arr = org.json.JSONArray(varsJsonArray)
+            var dom = base.domesticServices
+            var zones = base.emsZones
+            var countries = base.emsCountries
+            var fees = base.extraFees
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val key = item.optString("key")
+                val value = item.optString("value")
+                if (value.isBlank()) continue
+                runCatching {
+                    when (key) {
+                        "rates_domestic_services" -> {
+                            val parsed = json.decodeFromString<List<PostalService>>(value)
+                            if (parsed.isNotEmpty()) dom = parsed
+                        }
+                        "rates_ems_zones" -> {
+                            val parsed = json.decodeFromString<List<EmsZone>>(value)
+                            if (parsed.isNotEmpty()) zones = parsed
+                        }
+                        "rates_ems_countries" -> {
+                            val parsed = json.decodeFromString<List<EmsCountry>>(value)
+                            if (parsed.isNotEmpty()) countries = parsed
+                        }
+                        "rates_extra_fees" -> {
+                            fees = json.decodeFromString<ExtraFees>(value)
+                        }
+                    }
+                }
+            }
+            base.copy(
+                domesticServices = dom,
+                emsZones = zones,
+                emsCountries = countries,
+                extraFees = fees,
+            )
+        }.getOrDefault(base)
     }
 
     fun getBundleSync(): RatesAssetBundle? = cachedBundle
@@ -164,7 +240,8 @@ class RatesEngine(private val context: Context) {
         grams <= 0 -> "0g"
         grams >= 1000 -> {
             val kg = grams / 1000.0
-            if (grams % 1000 == 0) "${grams / 1000}kg" else "${"%.2f".format(kg).trimEnd('0').trimEnd('.')}kg"
+            if (grams % 1000 == 0) "${grams / 1000}kg"
+            else "${String.format(Locale.US, "%.2f", kg).trimEnd('0').trimEnd('.')}kg"
         }
         else -> "${grams}g"
     }
@@ -173,10 +250,160 @@ class RatesEngine(private val context: Context) {
         val prefix = if (plus) "+" else ""
         return if (currency == "USD") {
             val usd = lkr / lkrPerUsd.coerceAtLeast(1.0)
-            "$prefix$${"%.2f".format(usd)}"
+            "$prefix$${String.format(Locale.US, "%,.2f", usd)}"
         } else {
-            "$prefix" + "Rs. %,d".format(lkr)
+            "${prefix}Rs. ${String.format(Locale.US, "%,d", lkr)}"
         }
+    }
+
+    /** Matches src/lib/calculator-ui.ts stepWeight curve. */
+    fun stepWeight(currentGrams: Int, up: Boolean, minG: Int = 10, maxG: Int = 40000): Int {
+        val delta = when {
+            currentGrams < 100 -> 10
+            currentGrams < 500 -> 50
+            currentGrams < 2000 -> 250
+            else -> 500
+        }
+        val next = if (up) currentGrams + delta else currentGrams - delta
+        return next.coerceIn(minG, maxG)
+    }
+
+    /** Matches src/lib/calculator-ui.ts stepCodAmount progressive curve. */
+    fun stepCodAmount(currentAmount: Int, up: Boolean, minAmt: Int = 500, maxAmt: Int = 100000): Int {
+        val delta = when {
+            currentAmount < 5000 -> 500
+            currentAmount < 25000 -> 1000
+            else -> 5000
+        }
+        val next = if (up) currentAmount + delta else currentAmount - delta
+        return next.coerceIn(minAmt, maxAmt)
+    }
+
+    /** Concise localized service hints matching Web's getServiceTagline(). */
+    fun getServiceTagline(serviceId: String, locale: String, fallbackName: String = ""): ServiceTagline {
+        val en = when (serviceId) {
+            "ems" -> ServiceTagline("EMS Express", "EMS Express", "Express priority courier")
+            "air_parcel" -> ServiceTagline("Air Parcel", "Air Parcel", "Standard air parcel")
+            "air_letter" -> ServiceTagline("Air Letter", "Air Letter", "Standard airmail letter")
+            "air_printed" -> ServiceTagline("Printed Matter", "Printed Matter", "Books & brochures")
+            "u_packet" -> ServiceTagline("U-Packet", "U-Packet", "Tracked small packet")
+            "tds" -> ServiceTagline("TDS Tracked", "TDS Tracked", "Priority tracked delivery")
+            "sea_parcel" -> ServiceTagline("Sea Parcel", "Sea Parcel", "Economy sea parcel")
+            "sea_letter" -> ServiceTagline("Sea Letter", "Sea Letter", "Economy surface letter")
+            "sea_printed" -> ServiceTagline("Sea Printed", "Sea Printed", "Surface books & papers")
+            "letter" -> ServiceTagline("Ordinary Letter", "Letter", "Sealed domestic mail")
+            "open_article" -> ServiceTagline("Open Article", "Open Mail", "Printed matter & cards")
+            "parcel" -> ServiceTagline("Domestic Parcel", "Parcel", "Islandwide parcel post")
+            "courier", "speed_post" -> ServiceTagline("SLP Courier", "SLP Courier", "Tracked Speed Post")
+            "state" -> ServiceTagline("State Service", "State Mail", "Official govt. mail")
+            "newspaper" -> ServiceTagline("Newspaper", "Newspaper", "Registered press rate")
+            "postcard" -> ServiceTagline("Postcard", "Postcard", "Flat-rate local card")
+            "cod" -> ServiceTagline("Cash on Delivery", "COD", "SLP Courier + PMT")
+            else -> ServiceTagline(fallbackName.ifBlank { serviceId }, fallbackName.ifBlank { serviceId }, "Sri Lanka Post")
+        }
+        if (locale == "si") {
+            return when (serviceId) {
+                "ems" -> ServiceTagline("EMS සීඝ්‍ර තැපැල්", "EMS සීඝ්‍ර", "වේගවත් විදේශ කුරියර්")
+                "air_parcel" -> ServiceTagline("ගුවන් පාර්සල්", "ගුවන් පාර්සල්", "සාමාන්‍ය ගුවන් පාර්සල්")
+                "air_letter" -> ServiceTagline("ගුවන් ලිපි", "ගුවන් ලිපි", "සාමාන්‍ය ගුවන් ලිපිය")
+                "air_printed" -> ServiceTagline("මුද්‍රිත පත්‍රිකා", "මුද්‍රිත පත්‍රිකා", "පොත් සහ ප්‍රකාශන")
+                "u_packet" -> ServiceTagline("U-පැකට්", "U-පැකට්", "ලුහුබැඳිය හැකි කුඩා පැකට්")
+                "tds" -> ServiceTagline("TDS සේවාව", "TDS සේවාව", "ප්‍රමුඛතා ලුහුබැඳීම්")
+                "sea_parcel" -> ServiceTagline("මුහුදු පාර්සල්", "මුහුදු පාර්සල්", "ලාභදායී මුහුදු පාර්සල්")
+                "sea_letter" -> ServiceTagline("මුහුදු ලිපි", "මුහුදු ලිපි", "මුහුදු මගින් ලිපි")
+                "sea_printed" -> ServiceTagline("මුහුදු මුද්‍රිත", "මුහුදු මුද්‍රිත", "මුහුදු පොත් සහ පත්‍රිකා")
+                "letter" -> ServiceTagline("සාමාන්‍ය ලිපි", "ලිපි", "මුද්‍රා තැබූ දේශීය ලිපි")
+                "open_article" -> ServiceTagline("විවෘත ලිපි", "විවෘත ලිපි", "මුද්‍රිත පත්‍රිකා සහ කාඩ්")
+                "parcel" -> ServiceTagline("දේශීය පාර්සල්", "පාර්සල්", "දිවයින පුරා පාර්සල්")
+                "courier", "speed_post" -> ServiceTagline("SLP කුරියර්", "SLP කුරියර්", "වේගවත් ලුහුබැඳීම් තැපැල්")
+                "state" -> ServiceTagline("රාජ්‍ය සේවා", "රාජ්‍ය සේවා", "රජයේ නිල ලිපි")
+                "newspaper" -> ServiceTagline("පුවත්පත්", "පුවත්පත්", "ලියාපදිංචි පුවත්පත්")
+                "postcard" -> ServiceTagline("තැපැල්පත්", "තැපැල්පත්", "ස්ථාවර ගාස්තු කාඩ්පත")
+                "cod" -> ServiceTagline("COD සේවාව", "COD", "SLP කුරියර් + PMT")
+                else -> en
+            }
+        }
+        if (locale == "ta") {
+            return when (serviceId) {
+                "ems" -> ServiceTagline("EMS விரைவு", "EMS விரைவு", "விரைவு சர்வதேச கூரியர்")
+                "air_parcel" -> ServiceTagline("வான் பொதி", "வான் பொதி", "சாதாரண வான் பொதி")
+                "air_letter" -> ServiceTagline("வான் கடிதம்", "வான் கடிதம்", "சாதாரண வான் கடிதம்")
+                "air_printed" -> ServiceTagline("அச்சுப் பொருள்", "அச்சுப் பொருள்", "புத்தகங்கள் & வெளியீடு")
+                "u_packet" -> ServiceTagline("U-பாக்கெட்", "U-பாக்கெட்", "கண்காணிப்பு சிறு பொதி")
+                "tds" -> ServiceTagline("TDS சேவை", "TDS சேவை", "முன்னுரிமை கண்காணிப்பு")
+                "sea_parcel" -> ServiceTagline("கடல் பொதி", "கடல் பொதி", "சிக்கன கடல் பொதி")
+                "sea_letter" -> ServiceTagline("கடல் கடிதம்", "கடல் கடிதம்", "கடல் வழி கடிதம்")
+                "sea_printed" -> ServiceTagline("கடல் அச்சு", "கடல் அச்சு", "கடல் புத்தகங்கள்")
+                "letter" -> ServiceTagline("சாதாரண கடிதம்", "கடிதம்", "உள்நாட்டுக் கடிதம்")
+                "open_article" -> ServiceTagline("திறந்த அஞ்சல்", "திறந்த அஞ்சல்", "அச்சு & வாழ்த்து அட்டை")
+                "parcel" -> ServiceTagline("உள்நாட்டு பொதி", "பொதி", "தீவு முழுதும் பொதி")
+                "courier", "speed_post" -> ServiceTagline("SLP கூரியர்", "SLP கூரியர்", "விரைவு தபால் சேவை")
+                "state" -> ServiceTagline("அரச சேவை", "அரச சேவை", "அரச உத்தியோகபூர்வ அஞ்சல்")
+                "newspaper" -> ServiceTagline("செய்தித்தாள்", "செய்தித்தாள்", "பதிவு செய்தித்தாள்")
+                "postcard" -> ServiceTagline("அஞ்சல் அட்டை", "அஞ்சல் அட்டை", "நிலையான கட்டண அட்டை")
+                "cod" -> ServiceTagline("COD சேவை", "COD", "SLP கூரியர் + PMT")
+                else -> en
+            }
+        }
+        return en
+    }
+
+    fun getLocalizedCountryName(code: String, fallbackName: String, locale: String): String {
+        if (locale == "en") return fallbackName
+        val map = if (locale == "si") COUNTRY_NAMES_SI else COUNTRY_NAMES_TA
+        return map[code.uppercase(Locale.US)] ?: fallbackName
+    }
+
+    /**
+     * Ranked country search matching src/lib/country-search.ts:
+     * exact ISO/name, exact alias, prefix, word-start, localized SI/TA, and Levenshtein typo tolerance.
+     */
+    fun searchCountries(countries: List<EmsCountry>, rawQuery: String, locale: String): List<EmsCountry> {
+        val q = rawQuery.trim().lowercase(Locale.US)
+        if (q.isEmpty()) return countries.sortedBy { it.name }
+        val qCompact = q.replace(Regex("[^a-z0-9]"), "")
+
+        val scored = ArrayList<Pair<EmsCountry, Int>>()
+        for (c in countries) {
+            val nameL = c.name.lowercase(Locale.US)
+            val codeL = c.code.lowercase(Locale.US)
+            val locName = getLocalizedCountryName(c.code, c.name, locale).lowercase(Locale.US)
+            val siName = (COUNTRY_NAMES_SI[c.code] ?: "").lowercase(Locale.US)
+            val taName = (COUNTRY_NAMES_TA[c.code] ?: "").lowercase(Locale.US)
+            val aliases = COUNTRY_SEARCH_ALIASES[c.code].orEmpty()
+
+            var score = 0
+            when {
+                codeL == q || nameL == q || locName == q -> score = 100
+                aliases.any { it == q || it == qCompact } -> score = 95
+                nameL.startsWith(q) || locName.startsWith(q) -> score = 90
+                nameL.split(' ').any { it.startsWith(q) } -> score = 82
+                aliases.any { it.startsWith(q) || (qCompact.length >= 2 && it.startsWith(qCompact)) } -> score = 75
+                nameL.contains(q) || siName.contains(q) || taName.contains(q) -> score = 65
+                qCompact.length >= 3 && nameL.replace(" ", "").contains(qCompact) -> score = 60
+                qCompact.length >= 4 -> {
+                    val dist = countryEditDist(qCompact, nameL.replace(" ", ""))
+                    if (dist <= 1) score = 50 else if (dist == 2 && nameL.length >= 6) score = 40
+                }
+            }
+            if (score > 0) scored.add(c to score)
+        }
+        return scored.sortedWith(compareByDescending<Pair<EmsCountry, Int>> { it.second }.thenBy { it.first.name })
+            .map { it.first }
+    }
+
+    private fun countryEditDist(a: String, b: String): Int {
+        if (abs(a.length - b.length) > 2) return 99
+        val dp = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) dp[i][0] = i
+        for (j in 0..b.length) dp[0][j] = j
+        for (i in 1..a.length) {
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[i][j] = min(min(dp[i - 1][j] + 1, dp[i][j - 1] + 1), dp[i - 1][j - 1] + cost)
+            }
+        }
+        return dp[a.length][b.length]
     }
 
     private fun formatTierBracket(tiers: List<WeightTier>, idx: Int): String {
@@ -313,7 +540,6 @@ class RatesEngine(private val context: Context) {
             else -> service.maxWeight
         }
 
-        // Availability checks
         if (country.suspensionStatus == "suspended") {
             val reason = country.unavailableServices?.get(service.id) ?: country.restrictionNote ?: "Services suspended"
             return InternationalServiceQuote(service, false, reason, "Suspended", PostageQuoteResult(maxWeight = effectiveMax, error = reason))
@@ -389,78 +615,65 @@ class RatesEngine(private val context: Context) {
         calculateInternational(bundle, country, svc, weightGrams, registered)
     }
 
-    /**
-     * Quick smart-search intent matcher for Home screen (e.g., "UK 500g", "Australia 2kg", "COD 5000").
-     */
-    fun parseSmartRateIntent(query: String): SmartRatePreview? {
-        val bundle = cachedBundle ?: return null
-        val q = query.trim().lowercase()
-        if (q.length < 2) return null
+    companion object {
+        val COUNTRY_SEARCH_ALIASES: Map<String, List<String>> = mapOf(
+            "GB" to listOf("uk", "britain", "england", "scotland", "wales", "london", "great britain", "unitedkingdom"),
+            "US" to listOf("usa", "america", "new york", "california", "unitedstates"),
+            "AE" to listOf("uae", "dubai", "abu dhabi", "sharjah", "emirates"),
+            "AU" to listOf("aus", "aussie", "sydney", "melbourne"),
+            "NZ" to listOf("nz", "auckland", "newzealand"),
+            "TW" to listOf("taiwan", "thaiwan", "taipei"),
+            "KR" to listOf("korea", "seoul", "southkorea"),
+            "JP" to listOf("japan", "tokyo", "osaka"),
+            "CN" to listOf("china", "beijing", "shanghai"),
+            "HK" to listOf("hk", "hongkong"),
+            "SG" to listOf("sg", "singapore"),
+            "MY" to listOf("malaysia", "kuala lumpur", "kl"),
+            "TH" to listOf("thailand", "bangkok"),
+            "IN" to listOf("india", "chennai", "mumbai", "delhi"),
+            "SA" to listOf("saudi", "ksa", "riyadh", "jeddah"),
+            "QA" to listOf("qatar", "doha"),
+            "NL" to listOf("holland", "amsterdam", "netherlands"),
+            "CH" to listOf("swiss", "zurich", "switzerland"),
+            "DE" to listOf("germany", "deutschland", "berlin"),
+            "FR" to listOf("france", "paris"),
+            "IT" to listOf("italy", "rome", "milan"),
+            "CA" to listOf("canada", "toronto", "vancouver"),
+            "TR" to listOf("turkey", "turkiye", "istanbul"),
+            "ZA" to listOf("southafrica"),
+            "MV" to listOf("maldives", "male"),
+            "PK" to listOf("pakistan", "karachi"),
+            "BD" to listOf("bangladesh", "dhaka"),
+        )
 
-        val weightMatch = SMART_WEIGHT_REGEX.find(q)
-        val weightGrams = if (weightMatch != null) {
-            val num = weightMatch.groupValues[1].toDoubleOrNull() ?: 500.0
-            val unit = weightMatch.groupValues[2]
-            if (unit.startsWith("k")) (num * 1000).toInt().coerceIn(10, 40000) else num.toInt().coerceIn(10, 40000)
-        } else {
-            500
-        }
+        val COUNTRY_NAMES_SI: Map<String, String> = mapOf(
+            "GB" to "එක්සත් රාජධානිය", "US" to "ඇමරිකා එක්සත් ජනපදය", "AU" to "ඕස්ට්‍රේලියාව",
+            "CA" to "කැනඩාව", "AE" to "එක්සත් අරාබි එමීර්", "JP" to "ජපානය",
+            "TW" to "තායිවානය", "IN" to "ඉන්දියාව", "SG" to "සිංගප්පූරුව",
+            "DE" to "ජර්මනිය", "FR" to "ප්‍රංශය", "IT" to "ඉතාලිය",
+            "KR" to "දකුණු කොරියාව", "CN" to "චීනය", "MY" to "මැලේසියාව",
+            "NZ" to "නවසීලන්තය", "QA" to "කටාර්", "SA" to "සෞදි අරාබිය",
+            "MV" to "මාලදිවයින", "TH" to "තායිලන්තය", "CH" to "ස්විට්සර්ලන්තය",
+            "NL" to "නෙදර්ලන්තය", "PK" to "පාකිස්ථානය", "BD" to "බංග්ලාදේශය",
+            "KW" to "කුවේට්", "OM" to "ඕමාන්", "BH" to "බහරේන්",
+        )
 
-        if (q.contains("cod") || q.contains("cash on delivery")) {
-            val amtMatch = SMART_COD_AMT_REGEX.find(q.replace(weightMatch?.value ?: "", ""))
-            val amount = amtMatch?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 2500
-            val cod = calculateCod(bundle, weightGrams, amount)
-            if (cod.error == null) {
-                return SmartRatePreview(
-                    kind = "cod",
-                    weightGrams = weightGrams,
-                    codAmount = amount,
-                    items = listOf("COD Total" to cod.totalCost, "Net Remittance" to cod.netRemittance),
-                )
-            }
-        }
-
-        val tokens = q.split(SMART_SPACE_REGEX)
-        val aliasCode = tokens.firstNotNullOfOrNull { COUNTRY_ALIASES[it] }
-        val country = (if (aliasCode != null) bundle.emsCountries.firstOrNull { it.code == aliasCode } else null)
-            ?: bundle.emsCountries.firstOrNull { c ->
-                val cl = c.name.lowercase()
-                q.contains(cl) || (weightMatch != null && cl.startsWith(tokens.firstOrNull { it.length >= 3 && !it[0].isDigit() } ?: "---"))
-            }
-
-        if (country != null) {
-            val quotes = calculateAllInternational(bundle, country, weightGrams, false)
-                .filter { it.available && it.result.error == null && it.result.totalCost > 0 }
-                .sortedBy { it.result.totalCost }
-                .take(3)
-            if (quotes.isNotEmpty()) {
-                return SmartRatePreview(
-                    kind = "intl",
-                    countryCode = country.code,
-                    countryName = country.name,
-                    weightGrams = weightGrams,
-                    items = quotes.map { it.service.shortName to it.result.totalCost },
-                )
-            }
-        }
-
-        if (weightMatch != null && (q.contains("local") || q.contains("letter") || q.contains("parcel") || q.contains("courier"))) {
-            val quotes = calculateAllDomestic(bundle, weightGrams, false, false)
-                .filter { it.result.error == null && it.result.totalCost > 0 }
-                .take(3)
-            return SmartRatePreview(
-                kind = "local",
-                weightGrams = weightGrams,
-                items = quotes.map { it.service.shortName.ifBlank { it.service.name } to it.result.totalCost },
-            )
-        }
-
-        return null
+        val COUNTRY_NAMES_TA: Map<String, String> = mapOf(
+            "GB" to "ஐக்கிய இராச்சியம்", "US" to "அமெரிக்கா", "AU" to "ஆஸ்திரேலியா",
+            "CA" to "கனடா", "AE" to "ஐக்கிய அரபு அமீரகம்", "JP" to "ஜப்பான்",
+            "TW" to "தைவான்", "IN" to "இந்தியா", "SG" to "சிங்கப்பூர்",
+            "DE" to "ஜெர்மனி", "FR" to "பிரான்ஸ்", "IT" to "இத்தாலி",
+            "KR" to "தென் கொரியா", "CN" to "சீனா", "MY" to "மலேசியா",
+            "NZ" to "நியூசிலாந்து", "QA" to "கத்தார்", "SA" to "சவுதி அரேபியா",
+            "MV" to "மாலத்தீவு", "TH" to "தாய்லாந்து", "CH" to "சுவிட்சர்லாந்து",
+            "NL" to "நெதர்லாந்து", "PK" to "பாகிஸ்தான்", "BD" to "வங்காளதேசம்",
+            "KW" to "குவைத்", "OM" to "ஓமான்", "BH" to "பஹ்ரைன்",
+        )
     }
 }
 
 fun countryFlagEmoji(iso2: String): String {
-    val clean = iso2.trim().uppercase()
+    val clean = iso2.trim().uppercase(Locale.US)
     if (clean.length != 2) return "🌐"
     val first = Character.codePointAt(clean, 0) - 0x41 + 0x1F1E6
     val second = Character.codePointAt(clean, 1) - 0x41 + 0x1F1E6

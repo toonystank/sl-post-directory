@@ -100,7 +100,12 @@ export default function HomeBottomSection({
                             e.statusCategory && !TERMINAL_STATUSES.has(e.statusCategory)
                     ) ?? valid[0];
                 const relTime = formatRelativeCheckTime(chosen.checkedAt);
-                const svcLabel = chosen.service === "slp" ? "SLP Courier" : "COD Parcel";
+                const svcLabel =
+                    chosen.service === "slp"
+                        ? "SLP Courier"
+                        : chosen.service === "upu"
+                            ? "UPU Global"
+                            : "COD Parcel";
                 setActiveParcel({
                     barcode: String(chosen.barcode),
                     service: svcLabel,
@@ -114,9 +119,11 @@ export default function HomeBottomSection({
         };
 
         readLatestParcel();
+        window.addEventListener("lpd:tracking-history-updated", readLatestParcel);
         window.addEventListener("storage", readLatestParcel);
         window.addEventListener("focus", readLatestParcel);
         return () => {
+            window.removeEventListener("lpd:tracking-history-updated", readLatestParcel);
             window.removeEventListener("storage", readLatestParcel);
             window.removeEventListener("focus", readLatestParcel);
         };

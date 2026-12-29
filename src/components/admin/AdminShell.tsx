@@ -457,9 +457,7 @@ export default function AdminShell({ user, queueBadge, children }: AdminShellPro
                                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                                     <span>Public Site</span>
                                 </Link>
-                                <div className="rounded-lg border border-white/12 bg-white/[0.04]">
-                                    <ThemeToggle />
-                                </div>
+                                <ThemeToggle tone="dark" />
                             </div>
                         </>
                     )}
@@ -500,15 +498,13 @@ export default function AdminShell({ user, queueBadge, children }: AdminShellPro
                         >
                             <Search className="h-4 w-4" aria-hidden="true" />
                         </button>
-                        <div className="rounded-xl border border-white/15 bg-white/[0.06]">
-                            <ThemeToggle />
-                        </div>
+                        <ThemeToggle tone="dark" />
                     </div>
                 </div>
             </header>
 
             {/* ===== Main Workspace Content ===== */}
-            <div className="flex-1 min-w-0 pb-tabbar md:pb-10">
+            <div className="flex-1 min-w-0 pb-6 md:pb-10">
                 <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 lg:px-8 md:py-7">
                     {children}
                 </div>
@@ -605,6 +601,16 @@ export default function AdminShell({ user, queueBadge, children }: AdminShellPro
                                 Content &amp; System
                             </p>
                             <div className="grid grid-cols-2 gap-2">
+                                {isAdminPlus && (
+                                    <Link
+                                        href="/dashboard/add"
+                                        onClick={() => setMoreOpen(false)}
+                                        className="tap flex min-h-[46px] items-center gap-2.5 rounded-xl border border-[#F5B700]/60 bg-[#F5B700]/15 p-3 text-sm font-bold text-foreground hover:bg-[#F5B700]/25"
+                                    >
+                                        <PlusCircle className="h-4 w-4 text-[#9A6F00] dark:text-[#F5B700] shrink-0" />
+                                        <span className="truncate">Add Office</span>
+                                    </Link>
+                                )}
                                 <Link
                                     href="/dashboard/news"
                                     onClick={() => setMoreOpen(false)}

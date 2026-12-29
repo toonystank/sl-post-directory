@@ -1,5 +1,6 @@
 package com.toonystank.slpostdirectory.data
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -17,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 data class AutoDetectSummary(
@@ -45,10 +47,20 @@ data class CaptchaTrackOutcome(
     val message: String? = null,
 )
 
+data class ServerOcrResult(
+    val trackingCodes: List<String> = emptyList(),
+    val destinationTown: String? = null,
+    val destinationTownOriginal: String? = null,
+    val postalCode: String? = null,
+    val rawText: String = "",
+)
+
 object BarcodeClassifier {
     private val upuRegex = Regex("^[A-Z]{2}\\d{9}[A-Z]{2}$")
     private val validRegex = Regex("^(?=.*\\d{5,})[A-Z0-9]{8,20}$")
     private val outboundUpuRegex = Regex("^(?:E[A-Z]|L[A-Z]|CP|VV)$")
+    private val knownSlPrefixRegex = Regex("^(BD|NA|BF|RA|RR|RB|BG|EE|EA|LA|LP|CP|VV|CD|RD|RF)$")
+    private val slPhoneRegex = Regex("^(?:0|94)\\d{9}$")
 
     fun parseBarcodes(raw: String): List<String> {
         if (raw.isBlank()) return emptyList()
@@ -56,7 +68,7 @@ object BarcodeClassifier {
         val seen = LinkedHashSet<String>()
         cleaned.split(Regex("[\\s,;|\\n\\r]+")).forEach { token ->
             val norm = token.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
-            if (norm.length in 8..20 && validRegex.matches(norm)) {
+            if (norm.length in 8..20 && validRegex.matches(norm) && !slPhoneRegex.matches(norm)) {
                 seen.add(norm)
                 if (seen.size >= 20) return seen.toList()
             }
@@ -64,22 +76,100 @@ object BarcodeClassifier {
         return seen.toList()
     }
 
+    /**
+     * Positional S10 / Sri Lanka Post OCR corrector ported from src/lib/tracking/ocr-extract.ts.
+     * Repairs common handwritten/OCR confusions (B0->BD, 8D->BD, 1K->LK, O/I/S->0/1/5)
+     * and recovers missing trailing LK on 11-char SL codes while rejecting phone numbers.
+     */
+    fun tryRepairOcrToken(rawToken: String): String? {
+        val compact = rawToken.uppercase().replace(Regex("[^A-Z0-9]"), "")
+        if (compact.length !in 11..13 || slPhoneRegex.matches(compact)) return null
+
+        fun fixPrefixChar(ch: Char): Char = when (ch) {
+            '0' -> 'D'
+            '8' -> 'B'
+            '1' -> 'I'
+            '5' -> 'S'
+            else -> ch
+        }
+
+        fun fixDigitChar(ch: Char): Char = when (ch) {
+            'O', 'Q', 'D' -> '0'
+            'I', 'L', '|' -> '1'
+            'Z' -> '2'
+            'S' -> '5'
+            'G' -> '6'
+            'B' -> '8'
+            else -> ch
+        }
+
+        fun fixSuffix(s: String): String = when (s) {
+            "1K", "IK", "LK", "L1", "11", "UK" -> if (s == "UK") "UK" else "LK"
+            else -> s.map { fixPrefixChar(it) }.joinToString("")
+        }
+
+        if (compact.length == 13) {
+            val p1 = fixPrefixChar(compact[0])
+            val p2 = fixPrefixChar(compact[1])
+            val mid = compact.substring(2, 11).map(::fixDigitChar).joinToString("")
+            val suf = fixSuffix(compact.substring(11, 13))
+            val candidate = "$p1$p2$mid$suf"
+            if (upuRegex.matches(candidate)) return candidate
+        }
+
+        // 11-char missing trailing LK recovery for known SL Post prefixes
+        if (compact.length == 11) {
+            val p1 = fixPrefixChar(compact[0])
+            val p2 = fixPrefixChar(compact[1])
+            val prefix = "$p1$p2"
+            val mid = compact.substring(2, 11).map(::fixDigitChar).joinToString("")
+            if (knownSlPrefixRegex.matches(prefix) && mid.all { it.isDigit() }) {
+                return "${prefix}${mid}LK"
+            }
+        }
+        return null
+    }
+
     fun extractBarcodesFromOcrText(rawText: String): List<String> {
         val candidates = LinkedHashSet<String>()
-        val upuMatches = Regex("""\b[A-Z]{2}\s*\d{3}\s*\d{3}\s*\d{3}\s*[A-Z]{2}\b""", RegexOption.IGNORE_CASE).findAll(rawText)
-        for (m in upuMatches) {
+        val spacedMatches = Regex("""\b[A-Z08]{2}[\s-]*[A-Z0-9]{3}[\s-]*[A-Z0-9]{3}[\s-]*[A-Z0-9]{3}[\s-]*[A-Z0-9]{0,2}\b""", RegexOption.IGNORE_CASE).findAll(rawText)
+        for (m in spacedMatches) {
             val clean = m.value.uppercase().replace(Regex("[^A-Z0-9]"), "")
-            if (upuRegex.matches(clean)) candidates.add(clean)
+            if (upuRegex.matches(clean)) {
+                candidates.add(clean)
+            } else {
+                tryRepairOcrToken(clean)?.let { candidates.add(it) }
+            }
+            if (candidates.size >= 20) return candidates.toList()
         }
         if (candidates.isEmpty()) {
-            val generic = Regex("""\b[A-Z]{2}\d{6,12}[A-Z]{0,2}\b""", RegexOption.IGNORE_CASE).findAll(rawText)
+            val generic = Regex("""\b[A-Z0-9]{8,14}\b""", RegexOption.IGNORE_CASE).findAll(rawText)
             for (m in generic) {
-                val clean = m.value.uppercase().replace(Regex("[^A-Z0-9]"), "")
-                if (validRegex.matches(clean)) candidates.add(clean)
+                val clean = m.value.uppercase()
+                if (upuRegex.matches(clean)) {
+                    candidates.add(clean)
+                } else {
+                    tryRepairOcrToken(clean)?.let { candidates.add(it) }
+                }
+                if (candidates.size >= 20) break
             }
         }
         return candidates.toList()
     }
+
+    fun getPrefixDescription(barcode: String): String? = when (barcode.take(2).uppercase()) {
+        "BD" -> "Cash on Delivery (COD)"
+        "NA", "BF" -> "SLP Courier / Speed Post"
+        "RA", "RR", "RB", "RD" -> "Registered Mail"
+        "BG" -> "Domestic Parcel / Registered"
+        "EE", "EA", "EM" -> "EMS Express International"
+        "LA", "LP", "LX" -> "Tracked Small Packet (U-Packet / TDS)"
+        "CP", "CD" -> "International Parcel"
+        else -> null
+    }
+
+    fun getUpuTrackingUrl(barcode: String): String =
+        "https://globaltracktrace.ptc.post/gtt.web/Search.aspx?id=${URLEncoder.encode(barcode.trim().uppercase(), "UTF-8")}"
 
     fun classify(rawBarcode: String): String {
         val b = rawBarcode.trim().uppercase()
@@ -107,7 +197,12 @@ object BarcodeClassifier {
             "cod_only" -> AutoDetectSummary("COD", "cod", "BD code → Instant COD lookup")
             "international" -> {
                 val suffix = if (upuRegex.matches(code)) code.takeLast(2) else "INTL"
-                AutoDetectSummary("UPU $suffix", "intl", "International UPU code → Built-in Global Track & Trace")
+                val hint = if (suffix == "LK") {
+                    "Outbound Sri Lanka international parcel → Built-in UPU Global Track & Trace"
+                } else {
+                    "International UPU code ($suffix) → Built-in Global Track & Trace"
+                }
+                AutoDetectSummary("UPU $suffix", "intl", hint)
             }
             else -> AutoDetectSummary("COD→SLP", "slp", "${code.take(2)} detected → Checks COD first, then SLP Courier")
         }
@@ -117,8 +212,8 @@ object BarcodeClassifier {
 class TrackingApiClient(private val getBaseUrl: () -> String) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(22, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -130,7 +225,7 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
         runCatching {
             val req = Request.Builder()
                 .url("${baseUrl()}/api/exchange-rate")
-                .header("User-Agent", "LankaPostAndroid/2.0")
+                .header("User-Agent", "LankaPostAndroid/3.0")
                 .get()
                 .build()
             client.newCall(req).execute().use { res ->
@@ -146,7 +241,7 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
         runCatching {
             val req = Request.Builder()
                 .url("${baseUrl()}/api/track/health")
-                .header("User-Agent", "LankaPostAndroid/2.0")
+                .header("User-Agent", "LankaPostAndroid/3.0")
                 .get()
                 .build()
             client.newCall(req).execute().use { res ->
@@ -173,11 +268,53 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
             val target = (urlOverride ?: baseUrl()).trim().trimEnd('/')
             val req = Request.Builder()
                 .url("$target/api/exchange-rate")
-                .header("User-Agent", "LankaPostAndroid/2.0")
+                .header("User-Agent", "LankaPostAndroid/3.0")
                 .get()
                 .build()
             client.newCall(req).execute().use { res ->
                 if (res.isSuccessful) "Connected (HTTP ${res.code})" else error("HTTP ${res.code}")
+            }
+        }
+    }
+
+    /** Calls Server Gemini Vision OCR (/api/ocr/extract) for handwritten slips, gallery photos, and envelopes. */
+    suspend fun extractOcrFromImage(
+        imageBytes: ByteArray,
+        mimeType: String = "image/jpeg",
+        mode: String = "auto",
+    ): Result<ServerOcrResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val b64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+            val payload = JSONObject().apply {
+                put("image", "data:$mimeType;base64,$b64")
+                put("mode", mode)
+            }.toString()
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/ocr/extract")
+                .header("User-Agent", "LankaPostAndroid/3.0")
+                .post(payload.toRequestBody(jsonMedia))
+                .build()
+            client.newCall(req).execute().use { res ->
+                val raw = res.body?.string() ?: error("Empty OCR response")
+                val obj = JSONObject(raw)
+                if (!res.isSuccessful) {
+                    error(obj.optString("error").ifBlank { "OCR failed (HTTP ${res.code})" })
+                }
+                val codesArr = obj.optJSONArray("trackingCodes")
+                val codes = buildList {
+                    if (codesArr != null) {
+                        for (i in 0 until codesArr.length()) {
+                            codesArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                }
+                ServerOcrResult(
+                    trackingCodes = codes,
+                    destinationTown = obj.optString("destinationTown").takeIf { it.isNotBlank() && it != "null" },
+                    destinationTownOriginal = obj.optString("destinationTownOriginal").takeIf { it.isNotBlank() && it != "null" },
+                    postalCode = obj.optString("postalCode").takeIf { it.isNotBlank() && it != "null" },
+                    rawText = obj.optString("rawText"),
+                )
             }
         }
     }
@@ -187,7 +324,7 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
             val payload = JSONObject().put("barcodes", JSONArray(barcodes)).toString()
             val req = Request.Builder()
                 .url("${baseUrl()}/api/track/cod")
-                .header("User-Agent", "LankaPostAndroid/2.0")
+                .header("User-Agent", "LankaPostAndroid/3.0")
                 .post(payload.toRequestBody(jsonMedia))
                 .build()
             client.newCall(req).execute().use { res ->
@@ -218,7 +355,7 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
             val path = if (service == "upu") "/api/track/upu/captcha" else "/api/track/slp/captcha"
             val req = Request.Builder()
                 .url("${baseUrl()}$path")
-                .header("User-Agent", "LankaPostAndroid/2.0")
+                .header("User-Agent", "LankaPostAndroid/3.0")
                 .get()
                 .build()
             client.newCall(req).execute().use { res ->
@@ -250,7 +387,7 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
                 .toString()
             val req = Request.Builder()
                 .url("${baseUrl()}$path")
-                .header("User-Agent", "LankaPostAndroid/2.0")
+                .header("User-Agent", "LankaPostAndroid/3.0")
                 .post(payload.toRequestBody(jsonMedia))
                 .build()
             client.newCall(req).execute().use { res ->
@@ -295,6 +432,10 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
             )
         } ?: emptyList()
 
+        val notices = (obj["notices"] as? JsonArray)?.mapNotNull {
+            it.jsonPrimitive.contentOrNull?.takeIf { s -> s.isNotBlank() }
+        } ?: emptyList()
+
         val events = (obj["events"] as? JsonArray)?.map { e ->
             val eo = e.jsonObject
             TrackingEventItem(
@@ -305,6 +446,7 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
                     eo["location"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
                     eo["country"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
                 ).joinToString(" · "),
+                officeQuery = eo["officeQuery"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
                 remarks = eo["remarks"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             )
         } ?: emptyList()
@@ -315,16 +457,20 @@ class TrackingApiClient(private val getBaseUrl: () -> String) {
             statusLabel = obj["statusLabel"]?.jsonPrimitive?.contentOrNull ?: "Updated",
             statusCategory = obj["statusCategory"]?.jsonPrimitive?.contentOrNull ?: "in_transit",
             acceptingOffice = obj["acceptingOffice"]?.jsonPrimitive?.contentOrNull,
+            acceptingOfficeQuery = obj["acceptingOfficeQuery"]?.jsonPrimitive?.contentOrNull,
             dateAccepted = obj["dateAccepted"]?.jsonPrimitive?.contentOrNull,
             deliveryOffice = obj["deliveryOffice"]?.jsonPrimitive?.contentOrNull,
+            deliveryOfficeQuery = obj["deliveryOfficeQuery"]?.jsonPrimitive?.contentOrNull,
             receivedDate = obj["receivedDate"]?.jsonPrimitive?.contentOrNull,
             deliveredDate = obj["deliveredDate"]?.jsonPrimitive?.contentOrNull,
             settledOffice = obj["settledOffice"]?.jsonPrimitive?.contentOrNull,
+            settledOfficeQuery = obj["settledOfficeQuery"]?.jsonPrimitive?.contentOrNull,
             settledDate = obj["settledDate"]?.jsonPrimitive?.contentOrNull,
             originCountry = obj["originCountry"]?.jsonPrimitive?.contentOrNull,
             destinationCountry = obj["destinationCountry"]?.jsonPrimitive?.contentOrNull,
             mailClass = obj["mailClass"]?.jsonPrimitive?.contentOrNull,
             deliveryEstimate = obj["deliveryEstimate"]?.jsonPrimitive?.contentOrNull,
+            notices = notices,
             extraFields = extras,
             events = events,
             steps = steps,
