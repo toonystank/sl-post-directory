@@ -2,8 +2,10 @@ package com.toonystank.slpostdirectory.data
 
 import android.content.Context
 import android.util.JsonReader
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.InputStreamReader
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
@@ -153,9 +155,15 @@ data class NearbyOfficeHit(
     val distanceKm: Double,
 )
 
+data class PlaceSearchResult(
+    val places: List<PlaceRecord>,
+    val topScore: Int = 0,
+)
+
 /**
  * Offline 66,533 Sri Lanka villages / GN / DS / towns repository backed by bundled
- * `places_compact.json.gz` (3.19 MB). Streams with Android's `JsonReader` so peak RAM
+ * `places_compact.gzbin` (3.19 MB GZIP JSON, stored uncompressed in APK so aapt2 never
+ * strips or double-compresses it). Streams with Android's `JsonReader` so peak RAM
  * stays tiny and searches resolve in <15ms completely offline with homonym & fuzzy support.
  */
 class PlaceRepository(private val context: Context) {
@@ -185,9 +193,21 @@ class PlaceRepository(private val context: Context) {
             val rows = ArrayList<CompactPlaceEntry>(67000)
 
             runCatching {
-                context.assets.open("places_compact.json.gz").use { rawStream ->
-                    GZIPInputStream(rawStream, 32 * 1024).use { gz ->
-                        JsonReader(InputStreamReader(gz, Charsets.UTF_8)).use { reader ->
+                val assetName = listOf("places_compact.gzbin", "places_compact.json", "places_compact.json.gz")
+                    .firstNotNullOfOrNull { candidate ->
+                        runCatching { context.assets.open(candidate).close(); candidate }.getOrNull()
+                    } ?: error("places_compact asset missing from APK")
+
+                context.assets.open(assetName).use { rawStream ->
+                    val buffered = BufferedInputStream(rawStream, 32 * 1024)
+                    buffered.mark(2)
+                    val b0 = buffered.read()
+                    val b1 = buffered.read()
+                    buffered.reset()
+                    val isGzip = (b0 == 0x1F && b1 == 0x8B)
+                    val inputStream = if (isGzip) GZIPInputStream(buffered, 32 * 1024) else buffered
+                    inputStream.use { stream ->
+                        JsonReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
                             reader.beginObject()
                             while (reader.hasNext()) {
                                 when (reader.nextName()) {
@@ -254,6 +274,12 @@ class PlaceRepository(private val context: Context) {
                         }
                     }
                 }
+            }.onFailure { err ->
+                Log.e("PlaceRepository", "Failed to load places dataset", err)
+            }
+
+            if (rows.isEmpty()) {
+                return@withContext 0
             }
 
             val slugMap = HashMap<String, CompactPlaceEntry>(rows.size * 2)
@@ -390,10 +416,16 @@ class PlaceRepository(private val context: Context) {
         rawQuery: String,
         officeRepo: OfficeRepository,
         limit: Int = 8,
-    ): List<PlaceRecord> = withContext(Dispatchers.Default) {
-        if (!loaded) return@withContext emptyList()
+    ): List<PlaceRecord> = searchPlacesWithScore(rawQuery, officeRepo, limit).places
+
+    suspend fun searchPlacesWithScore(
+        rawQuery: String,
+        officeRepo: OfficeRepository,
+        limit: Int = 8,
+    ): PlaceSearchResult = withContext(Dispatchers.Default) {
+        if (!loaded) return@withContext PlaceSearchResult(emptyList(), 0)
         val q = rawQuery.trim()
-        if (q.length < 2) return@withContext emptyList()
+        if (q.length < 2) return@withContext PlaceSearchResult(emptyList(), 0)
 
         val isIndic = PLACE_HAS_INDIC.containsMatchIn(q)
         val scored = ArrayList<Pair<CompactPlaceEntry, Int>>(48)
@@ -501,7 +533,11 @@ class PlaceRepository(private val context: Context) {
         )
 
         // Prioritize true homonyms so users searching "Uda Bowala" or "Elagolla" see all districts
-        scored.take(limit).map { hydrate(it.first, officeRepo) }
+        val topScore = scored.firstOrNull()?.second ?: 0
+        PlaceSearchResult(
+            places = scored.take(limit).map { hydrate(it.first, officeRepo) },
+            topScore = topScore,
+        )
     }
 
     /**

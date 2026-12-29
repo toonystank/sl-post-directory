@@ -220,7 +220,7 @@ private fun LankaPostRootApp(
             officesLoaded = true
         }
         launch {
-            delay(450)
+            delay(150)
             val pCount = placeRepo.ensureLoaded()
             if (pCount > 0) {
                 totalPlaces = pCount

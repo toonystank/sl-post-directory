@@ -43,6 +43,7 @@ data class OfficeSearchResult(
     val offices: List<PostOfficeRecord>,
     val total: Int,
     val suggestions: List<OfficeSuggestionHint> = emptyList(),
+    val topScore: Int = 0,
 )
 
 private data class RomanAlias(val target: String, val postalCode: String = "")
@@ -988,6 +989,7 @@ class OfficeRepository(private val context: Context) {
         for (i in 0 until minOf(limit, total)) {
             result.add(scored[i].item.record)
         }
-        return OfficeSearchResult(result, total, suggestions)
+        val topScore = scored.firstOrNull()?.score ?: 0
+        return OfficeSearchResult(result, total, suggestions, topScore = topScore)
     }
 }

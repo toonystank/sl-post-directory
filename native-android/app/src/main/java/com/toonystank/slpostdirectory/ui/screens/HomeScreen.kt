@@ -196,6 +196,7 @@ fun HomeScreen(
     var officeMatches by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
     var officeSuggestions by remember { mutableStateOf<List<OfficeSuggestionHint>>(emptyList()) }
     var placeMatches by remember { mutableStateOf<List<PlaceRecord>>(emptyList()) }
+    var villageOverridesOffices by remember { mutableStateOf(false) }
 
     // Reset manual weight/amount overrides whenever the user edits the query text
     LaunchedEffect(searchQuery) {
@@ -213,6 +214,7 @@ fun HomeScreen(
             officeMatches = emptyList()
             officeSuggestions = emptyList()
             placeMatches = emptyList()
+            villageOverridesOffices = false
             return@LaunchedEffect
         }
         val (intentRes, chipsRes, suppressOffices) = withContext(Dispatchers.Default) {
@@ -233,19 +235,28 @@ fun HomeScreen(
             officeMatches = emptyList()
             officeSuggestions = emptyList()
             placeMatches = emptyList()
+            villageOverridesOffices = false
             return@LaunchedEffect
         }
         delay(130)
         val searchRes = withContext(Dispatchers.Default) {
             officeRepo.searchWithSuggestions(query = q, mode = "all", limit = 4)
         }
-        officeMatches = searchRes.offices
-        officeSuggestions = searchRes.suggestions
-        placeMatches = if (placesLoaded && !q.all { it.isDigit() }) {
-            placeRepo.searchPlaces(q, officeRepo, limit = 6)
+        val placeRes = if (placesLoaded && !q.all { it.isDigit() }) {
+            placeRepo.searchPlacesWithScore(q, officeRepo, limit = 6)
         } else {
-            emptyList()
+            com.toonystank.slpostdirectory.data.PlaceSearchResult(emptyList(), 0)
         }
+        // Match Web precedence: if a real village/area matched (>= 700) and Post Office search only
+        // produced weak fuzzy/contains guesses (< 650, e.g. "karachchi" -> "Karaitivu"), promote the
+        // Concept A Village Spotlight cleanly instead of showing bogus fuzzy office guesses.
+        val villageWins = placeRes.places.isNotEmpty() && (
+            searchRes.offices.isEmpty() || (searchRes.topScore < 650 && placeRes.topScore >= 700)
+        )
+        villageOverridesOffices = villageWins
+        officeMatches = if (villageWins) emptyList() else searchRes.offices
+        officeSuggestions = if (villageWins) emptyList() else searchRes.suggestions
+        placeMatches = placeRes.places
     }
 
     fun submitSearch(raw: String = searchQuery) {
@@ -294,7 +305,7 @@ fun HomeScreen(
                 return
             }
             null -> {
-                if (officeMatches.isEmpty() && placeMatches.isNotEmpty() && q.equals(searchQuery.trim(), ignoreCase = true)) {
+                if ((villageOverridesOffices || officeMatches.isEmpty()) && placeMatches.isNotEmpty() && q.equals(searchQuery.trim(), ignoreCase = true)) {
                     onOpenPlace(placeMatches.first())
                 } else {
                     onOpenBrowse(q, null, false)

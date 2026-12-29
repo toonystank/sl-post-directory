@@ -213,6 +213,8 @@ fun BrowseScreen(
 
     var results by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
     var totalCount by remember { mutableIntStateOf(0) }
+    var officeTopScore by remember { mutableIntStateOf(0) }
+    var placeTopScore by remember { mutableIntStateOf(0) }
     var searchSuggestions by remember { mutableStateOf<List<OfficeSuggestionHint>>(emptyList()) }
     var hasSearched by remember { mutableStateOf(false) }
     var isSearching by remember { mutableStateOf(false) }
@@ -225,6 +227,8 @@ fun BrowseScreen(
         if (!officesLoaded) {
             results = emptyList()
             totalCount = 0
+            officeTopScore = 0
+            placeTopScore = 0
             searchSuggestions = emptyList()
             hasSearched = false
             isSearching = false
@@ -246,19 +250,31 @@ fun BrowseScreen(
         )
         results = searchRes.offices
         totalCount = searchRes.total
+        officeTopScore = searchRes.topScore
         searchSuggestions = searchRes.suggestions
         val qTrim = query.trim()
         if (placeRepo != null && placesLoaded && qTrim.length >= 2 && !qTrim.all { it.isDigit() }) {
-            val foundPlaces = placeRepo.searchPlaces(qTrim, officeRepo, limit = 6)
-            matchedPlaces = foundPlaces
+            val placeRes = placeRepo.searchPlacesWithScore(qTrim, officeRepo, limit = 6)
+            matchedPlaces = placeRes.places
+            placeTopScore = placeRes.topScore
             selectedPlaceIndex = 0
         } else {
             matchedPlaces = emptyList()
+            placeTopScore = 0
             selectedPlaceIndex = 0
         }
         hasSearched = true
         isSearching = false
     }
+
+    val canShowVillageSpotlight = searchMode == "name" &&
+        activeLetter == null &&
+        activeType == null &&
+        deliveryFilter == null &&
+        !only24Hour
+    val villageWins = canShowVillageSpotlight &&
+        matchedPlaces.isNotEmpty() &&
+        (results.isEmpty() || (officeTopScore < 650 && placeTopScore >= 700))
 
     val activeFilterCount = listOfNotNull(
         activeLetter, activeDivision, activeType, deliveryFilter, if (only24Hour) "24h" else null,
@@ -430,7 +446,7 @@ fun BrowseScreen(
                     val countLabel = when {
                         !hasSearched -> "Searching..."
                         nearMeActive && nearMeHits.isNotEmpty() -> "${nearMeHits.size} nearby"
-                        results.isEmpty() && matchedPlaces.isNotEmpty() -> {
+                        villageWins -> {
                             val activeP = matchedPlaces.getOrElse(selectedPlaceIndex) { matchedPlaces.first() }
                             "${activeP.nearestOffices.size} nearest"
                         }
@@ -505,7 +521,7 @@ fun BrowseScreen(
 
         HorizontalDivider(thickness = 1.dp, color = colors.border)
 
-        if (query.isNotBlank() && hasSearched && searchSuggestions.isNotEmpty()) {
+        if (query.isNotBlank() && hasSearched && searchSuggestions.isNotEmpty() && !villageWins) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -684,7 +700,7 @@ fun BrowseScreen(
                     }
                 }
             }
-        } else if (results.isEmpty() && matchedPlaces.isNotEmpty() && !isSearching) {
+        } else if (villageWins && !isSearching) {
             val activePlace = matchedPlaces.getOrElse(selectedPlaceIndex) { matchedPlaces.first() }
             val (primaryNearest, effectiveCode, viaName) = activePlace.resolveEffectivePrimary()
             LazyColumn(
