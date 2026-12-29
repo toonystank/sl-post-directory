@@ -17,6 +17,7 @@ import {
     Camera,
     Route,
     AlertTriangle,
+    Navigation,
 } from "lucide-react";
 import { m, AnimatePresence } from "motion/react";
 import { Link, useRouter } from "@/navigation";
@@ -49,7 +50,9 @@ import {
     addSearchHistory,
     removeSearchHistoryItem,
 } from "@/lib/search-history";
-import { SearchMode } from "./types";
+import { formatDistanceLabel } from "@/lib/geo-nearest";
+import { HAS_INDIC_SCRIPT_REGEX } from "@/lib/place-aliases";
+import type { PlaceFallbackPayload, PlaceSummary, SearchMode } from "./types";
 
 interface SearchBarProps {
     id: string;
@@ -64,6 +67,7 @@ interface SearchBarProps {
     onClear: () => void;
     loading: boolean;
     onSuggestionClick: (suggestion: string) => void;
+    onPlaceSelect?: (slug: string, name: string) => void;
     onScanAddress?: () => void;
     containerRef?: React.RefObject<HTMLDivElement | null>;
     sidebarRef?: React.RefObject<HTMLDivElement | null>;
@@ -81,6 +85,7 @@ export default function SearchBar({
     onClear,
     loading,
     onSuggestionClick,
+    onPlaceSelect,
     onScanAddress,
     containerRef,
     sidebarRef,
@@ -89,12 +94,15 @@ export default function SearchBar({
     const t = useTranslations("Search");
     const tc = useTranslations("Calculator");
     const tHome = useTranslations("Home");
+    const tPlace = useTranslations("PlaceSearch");
     const locale = useLocale();
     const router = useRouter();
     const { currency, lkrPerUsd } = useCurrency();
     const { station, setStation, mailRoutingEnabled } = useStaffStation();
 
     const [suggestions, setSuggestions] = useState<RichAutocompleteSuggestion[]>([]);
+    const [placeSuggestions, setPlaceSuggestions] = useState<RichAutocompleteSuggestion[]>([]);
+    const [matchedPlacePreview, setMatchedPlacePreview] = useState<PlaceFallbackPayload | null>(null);
     const [showDropdown, setShowDropdown] = useState(false);
     const [suggestionsLoading, setSuggestionsLoading] = useState(false);
     const [isActive, setIsActive] = useState(false);
@@ -105,8 +113,18 @@ export default function SearchBar({
     const [indexVersion, setIndexVersion] = useState(0);
 
     const suggestionCache = useRef<Record<string, RichAutocompleteSuggestion[]>>({});
+    const placeSearchCache = useRef<
+        Record<
+            string,
+            {
+                suggestions: RichAutocompleteSuggestion[];
+                preview: PlaceFallbackPayload | null;
+            }
+        >
+    >({});
     const suggestDebounce = useRef<NodeJS.Timeout | null>(null);
     const suggestAbort = useRef<AbortController | null>(null);
+    const placeAbort = useRef<AbortController | null>(null);
     const localContainerRef = useRef<HTMLDivElement>(null);
     const searchFormRef = useRef<HTMLFormElement>(null);
     const savedScrollYRef = useRef<number | null>(null);
@@ -464,26 +482,142 @@ export default function SearchBar({
         router.push(`/calculator?${params.toString()}`);
     };
 
+    // Debounced Sri Lanka villages/GN/DS lookup for autocomplete & Home inline nearest-office preview
+    useEffect(() => {
+        const trimmed = query.trim();
+        const isIndic = HAS_INDIC_SCRIPT_REGEX.test(trimmed);
+        const minLen = isIndic ? 2 : 3;
+
+        if (
+            !isActive ||
+            trimmed.length < minLen ||
+            /^\d+$/.test(trimmed) ||
+            searchMode === "division" ||
+            Boolean(routeIntent) ||
+            Boolean(smartIntent)
+        ) {
+            placeAbort.current?.abort();
+            setPlaceSuggestions([]);
+            setMatchedPlacePreview(null);
+            return;
+        }
+
+        const cacheKey = trimmed.toLowerCase();
+        const cached = placeSearchCache.current[cacheKey];
+        if (cached) {
+            setPlaceSuggestions(cached.suggestions);
+            setMatchedPlacePreview(cached.preview);
+            return;
+        }
+
+        placeAbort.current?.abort();
+        const controller = new AbortController();
+        placeAbort.current = controller;
+
+        const timer = window.setTimeout(async () => {
+            try {
+                const res = await fetch(
+                    `/api/places/search?q=${encodeURIComponent(trimmed)}&limit=4`,
+                    { signal: controller.signal }
+                );
+                if (!res.ok || controller.signal.aborted) return;
+                const data = (await res.json()) as {
+                    places?: PlaceSummary[];
+                    matchedPlace?: PlaceSummary | null;
+                    alternates?: PlaceFallbackPayload["alternates"];
+                };
+                if (controller.signal.aborted) return;
+
+                const mapped: RichAutocompleteSuggestion[] = (data.places || []).slice(0, 3).map((p) => {
+                    const top = p.nearestOffices?.[0];
+                    const deliv =
+                        p.nearestOffices?.find((o) => o.roles.includes("nearest_delivery")) ?? top;
+                    return {
+                        label: `${p.name} (${p.district})`,
+                        queryValue: p.name,
+                        slug: p.slug,
+                        postalCode: deliv?.postalCode || top?.postalCode || undefined,
+                        district: p.district,
+                        dsDivision: p.dsDivision,
+                        placeType: p.placeType,
+                        nearestOfficeName: top?.name,
+                        nearestPostalCode: deliv?.postalCode || top?.postalCode || undefined,
+                        nearestDistanceKm: top?.distanceKm,
+                        kind: "place",
+                    };
+                });
+
+                const preview: PlaceFallbackPayload | null =
+                    data.matchedPlace && data.matchedPlace.nearestOffices?.length > 0
+                        ? {
+                              place: data.matchedPlace,
+                              alternates: data.alternates ?? [],
+                          }
+                        : null;
+
+                placeSearchCache.current[cacheKey] = { suggestions: mapped, preview };
+                setPlaceSuggestions(mapped);
+                setMatchedPlacePreview(preview);
+            } catch {
+                // Ignore abort/network failures silently
+            }
+        }, 140);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [isActive, query, routeIntent, searchMode, smartIntent]);
+
+    const hasStrongOfficeSuggestion = React.useMemo(() => {
+        if (suggestions.length === 0) return false;
+        return suggestions.some(
+            (s) =>
+                s.kind === "office" &&
+                s.matchKind !== "fuzzy" &&
+                s.matchKind !== "contains" &&
+                s.matchKind !== "division"
+        );
+    }, [suggestions]);
+
+    const activeHomePlacePreview: PlaceFallbackPayload | null = React.useMemo(() => {
+        if (!enableSmartHomeSearch || routeIntent || smartIntent) return null;
+        if (hasStrongOfficeSuggestion) return null;
+        return matchedPlacePreview;
+    }, [enableSmartHomeSearch, hasStrongOfficeSuggestion, matchedPlacePreview, routeIntent, smartIntent]);
+
     const visibleSuggestions = React.useMemo(() => {
         if (routeIntent) {
             return [];
         }
-        if (!enableSmartHomeSearch || !smartIntent) {
-            return suggestions;
+        if (enableSmartHomeSearch && smartIntent) {
+            // When a user types a tracking barcode, explicit weight, COD, or postal tool keyword,
+            // suppress unrelated trigram/substring post-office matches so the smart card is crisp and focused.
+            if (
+                smartIntent.kind === "tracking" ||
+                smartIntent.hasExplicitWeight ||
+                smartIntent.kind === "cod" ||
+                smartIntent.kind === "tool"
+            ) {
+                return [];
+            }
+            const qLower = query.trim().toLowerCase();
+            return suggestions.filter((s) => s.label.toLowerCase().includes(qLower)).slice(0, 2);
         }
-        // When a user types a tracking barcode, explicit weight, COD, or postal tool keyword,
-        // suppress unrelated trigram/substring post-office matches so the smart card is crisp and focused.
-        if (
-            smartIntent.kind === "tracking" ||
-            smartIntent.hasExplicitWeight ||
-            smartIntent.kind === "cod" ||
-            smartIntent.kind === "tool"
-        ) {
-            return [];
+
+        // Merge Sri Lankan village/area suggestions cleanly with Post Office suggestions:
+        // - If no strong direct PO matched (e.g. "Karachchi"), lead with Villages & Areas!
+        // - If strong POs matched (e.g. "Medagama"), show POs first and up to 2 distinct villages below!
+        if (placeSuggestions.length === 0) return suggestions;
+        if (!hasStrongOfficeSuggestion) {
+            return [...placeSuggestions, ...suggestions.slice(0, 2)];
         }
-        const qLower = query.trim().toLowerCase();
-        return suggestions.filter((s) => s.label.toLowerCase().includes(qLower)).slice(0, 2);
-    }, [enableSmartHomeSearch, routeIntent, smartIntent, suggestions, query]);
+        const officeNamesLower = new Set(suggestions.map((s) => s.queryValue.toLowerCase()));
+        const uniquePlaces = placeSuggestions
+            .filter((p) => !officeNamesLower.has(p.queryValue.toLowerCase()) || Boolean(p.district))
+            .slice(0, 2);
+        return [...suggestions, ...uniquePlaces];
+    }, [enableSmartHomeSearch, hasStrongOfficeSuggestion, placeSuggestions, routeIntent, smartIntent, suggestions, query]);
 
     const handleSubmit = () => {
         recordHistory(query);
@@ -518,6 +652,11 @@ export default function SearchBar({
             });
             return;
         }
+        // If on Home Page and query matches a village/area with no direct Post Office (e.g. "Karachchi"), jump straight to its nearest offices
+        if (enableSmartHomeSearch && activeHomePlacePreview) {
+            router.push(`/browse?place=${encodeURIComponent(activeHomePlacePreview.place.slug)}`);
+            return;
+        }
         // If on Home Page and user typed a clear rate query (like "thaiwan 5kg") with no matching post offices, jump straight to the SEO rate page / calculator
         if (enableSmartHomeSearch && smartIntent && visibleSuggestions.length === 0) {
             navigateToSmartCalculator(smartIntent);
@@ -530,6 +669,14 @@ export default function SearchBar({
         recordHistory(s.queryValue);
         closeForNavigation();
         triggerHaptic("light");
+        if (s.kind === "place" && s.slug) {
+            if (onPlaceSelect) {
+                onPlaceSelect(s.slug, s.queryValue);
+            } else {
+                router.push(`/browse?place=${encodeURIComponent(s.slug)}`);
+            }
+            return;
+        }
         if (enableSmartHomeSearch && s.kind === "office" && s.slug) {
             router.push(`/office/${s.slug}`);
             return;
@@ -559,7 +706,10 @@ export default function SearchBar({
 
     const hasDropdownContent =
         Boolean(query.trim()) &&
-        (Boolean(routeIntent) || Boolean(smartIntent) || visibleSuggestions.length > 0);
+        (Boolean(routeIntent) ||
+            Boolean(smartIntent) ||
+            Boolean(activeHomePlacePreview) ||
+            visibleSuggestions.length > 0);
     const open = showDropdown && isActive && hasDropdownContent;
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -701,10 +851,105 @@ export default function SearchBar({
         </div>
     ) : null;
 
+    const villagePreviewCard: React.ReactNode = activeHomePlacePreview ? (() => {
+        const place = activeHomePlacePreview.place;
+        const top3 = place.nearestOffices.slice(0, 3);
+        const typeKey = `type_${place.placeType}` as
+            | "type_DS_DIVISION"
+            | "type_GN_DIVISION"
+            | "type_TOWN"
+            | "type_SUBURB"
+            | "type_VILLAGE"
+            | "type_HAMLET"
+            | "type_ESTATE";
+        return (
+            <div
+                data-testid="smart-village-preview"
+                className="bg-card/95"
+            >
+                <div className="h-[3px] w-full airmail-stripe" aria-hidden="true" />
+                <div className="px-3 py-2.5 sm:px-3.5 sm:py-3 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[9.5px] font-extrabold uppercase text-secondary-foreground">
+                                    <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
+                                    <span>{tPlace(typeKey)}</span>
+                                </span>
+                                <span className="font-heading text-sm sm:text-base font-extrabold text-foreground truncate">
+                                    {place.name}
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                                {place.dsDivision !== place.name ? `${place.dsDivision} · ` : ""}
+                                {place.district} · {tPlace("noDirectOffice", { place: place.name })}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="space-y-1">
+                        {top3.map((n) => (
+                            <Link
+                                key={n.slug}
+                                href={`/office/${n.slug}`}
+                                onClick={() => {
+                                    recordHistory(place.name);
+                                    closeForNavigation();
+                                }}
+                                className="tap flex items-center justify-between gap-2 rounded-lg border border-foreground/30 bg-background px-2.5 py-1.5 hover:border-foreground hover:bg-secondary/20 transition-colors"
+                            >
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="truncate text-xs sm:text-sm font-extrabold text-foreground">
+                                            {n.name}
+                                        </span>
+                                        {n.roles.includes("nearest") && (
+                                            <span className="shrink-0 rounded bg-primary/15 px-1.5 py-px font-mono text-[9px] font-extrabold uppercase text-primary">
+                                                {tPlace("badgeNearest")}
+                                            </span>
+                                        )}
+                                        {n.roles.includes("nearest_delivery") && !n.roles.includes("nearest") && (
+                                            <span className="shrink-0 rounded bg-emerald-600/15 px-1.5 py-px font-mono text-[9px] font-bold text-emerald-800 dark:text-emerald-300">
+                                                {tPlace("badgeNearestDelivery")}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className="block font-mono text-[10px] text-muted-foreground">
+                                        {formatDistanceLabel(n.distanceKm, locale)} · {n.type}
+                                    </span>
+                                </div>
+                                {n.postalCode && (
+                                    <span className="shrink-0 rounded border border-dashed border-foreground/60 bg-card px-2 py-0.5 font-mono text-xs font-black text-foreground">
+                                        {n.postalCode}
+                                    </span>
+                                )}
+                            </Link>
+                        ))}
+                    </div>
+
+                    <Link
+                        href={`/browse?place=${encodeURIComponent(place.slug)}`}
+                        data-testid="smart-village-open-all"
+                        onClick={() => {
+                            recordHistory(place.name);
+                            closeForNavigation();
+                        }}
+                        className="tap inline-flex w-full items-center justify-center gap-1.5 rounded-md border-2 border-foreground bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95"
+                    >
+                        <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{tPlace("showingNearest")}</span>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                    </Link>
+                </div>
+            </div>
+        );
+    })() : null;
+
     const inlineSmartPreview: React.ReactNode =
-        enableSmartHomeSearch && (routePreviewCard || smartIntent) ? (
+        enableSmartHomeSearch && (routePreviewCard || smartIntent || villagePreviewCard) ? (
             <>
                 {routePreviewCard}
+                {!routePreviewCard && !smartIntent && villagePreviewCard}
                 {!routePreviewCard && smartIntent?.kind === "tracking" && (
                     <div className="bg-card/95 p-2.5 sm:p-3">
                         <HomeTrackingDrawerCard
@@ -1162,7 +1407,7 @@ export default function SearchBar({
                     onQueryChange={processValueChange}
                     loading={loading}
                     suggestionsLoading={suggestionsLoading}
-                    officeSuggestions={suggestions}
+                    officeSuggestions={activeHomePlacePreview ? [] : suggestions}
                     cyclingExamples={cyclingExamples}
                     exampleIndex={exampleIndex}
                     locale={locale}
@@ -1361,7 +1606,7 @@ export default function SearchBar({
             {/* Standard Overlay Autocomplete / Route Preview Dropdown for /browse Page */}
             {!enableSmartHomeSearch && (
                 <AnimatePresence>
-                    {open && (routePreviewCard || suggestions.length > 0) && (
+                    {open && (routePreviewCard || visibleSuggestions.length > 0) && (
                         <m.div
                             id={listId}
                             role="listbox"
@@ -1375,9 +1620,9 @@ export default function SearchBar({
                                 <div className="p-2">{routePreviewCard}</div>
                             ) : (
                                 <ul>
-                                    {suggestions.map((s, i) => (
+                                    {visibleSuggestions.map((s, i) => (
                                         <li
-                                            key={`${s.label}-${s.postalCode ?? i}`}
+                                            key={`${s.kind}-${s.slug ?? s.label}-${s.postalCode ?? i}`}
                                             id={`${listId}-${i}`}
                                             role="option"
                                             aria-selected={highlight === i}
@@ -1391,7 +1636,9 @@ export default function SearchBar({
                                                     highlight === i ? "bg-secondary/30" : "hover:bg-muted"
                                                 )}
                                             >
-                                                {searchMode === "name" ? (
+                                                {s.kind === "place" ? (
+                                                    <MapPin className="h-4 w-4 shrink-0 text-primary" />
+                                                ) : searchMode === "name" ? (
                                                     <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                                                 ) : (
                                                     <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -1399,16 +1646,30 @@ export default function SearchBar({
                                                 <span className="min-w-0 flex-1">
                                                     <span className="flex items-center gap-1.5 min-w-0">
                                                         <span className="truncate font-medium">{s.queryValue}</span>
-                                                        {s.isCorrection && (
+                                                        {s.kind === "place" && s.district && (
+                                                            <span className="shrink-0 rounded bg-secondary/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-foreground">
+                                                                {s.district}
+                                                            </span>
+                                                        )}
+                                                        {s.kind !== "place" && s.isCorrection && (
                                                             <span className="shrink-0 rounded bg-secondary/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-foreground">
                                                                 {t("similarMatchBadge")}
                                                             </span>
                                                         )}
                                                     </span>
-                                                    {s.division && searchMode === "name" && (
+                                                    {s.kind === "place" ? (
                                                         <span className="block text-xs text-muted-foreground truncate">
-                                                            {s.division}
+                                                            {s.nearestOfficeName
+                                                                ? `${tPlace("nearestPrefix", { office: s.nearestOfficeName })}${typeof s.nearestDistanceKm === "number" ? ` · ${formatDistanceLabel(s.nearestDistanceKm, locale)}` : ""}`
+                                                                : `${s.dsDivision || ""}${s.district ? ` · ${s.district}` : ""}`}
                                                         </span>
+                                                    ) : (
+                                                        s.division &&
+                                                        searchMode === "name" && (
+                                                            <span className="block text-xs text-muted-foreground truncate">
+                                                                {s.division}
+                                                            </span>
+                                                        )
                                                     )}
                                                 </span>
                                                 {s.postalCode && (

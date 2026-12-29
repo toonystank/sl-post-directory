@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Pin, Plus, Route, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Info, Loader2, LocateFixed, Pin, Plus, Route, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/navigation";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import SearchBar from "./directory/SearchBar";
 import DirectorySidebar from "./directory/DirectorySidebar";
 import MobileFilters from "./directory/MobileFilters";
 import DirectoryGrid from "./directory/DirectoryGrid";
+import VillageNearestBanner from "./directory/VillageNearestBanner";
 import { useServiceLabel } from "./directory/filters";
 import { ALPHABET } from "./directory/types";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,7 @@ export default function SearchDirectory({
     const tBrowse = useTranslations("Browse");
     const tInstall = useTranslations("Install");
     const tStaff = useTranslations("Staff");
+    const tPlace = useTranslations("PlaceSearch");
     const { station, hydrated: stationHydrated, mailRoutingEnabled, clearStation } = useStaffStation();
     const serviceLabel = useServiceLabel();
 
@@ -54,12 +56,21 @@ export default function SearchDirectory({
         setOnly24Hour,
         activeDelivery,
         setActiveDelivery,
+        activePlaceSlug,
+        setActivePlaceSlug,
         availableDivisions,
         availableTypes,
         offices,
         total,
         nextCursor,
         suggestions,
+        placeFallback,
+        placeNearestOffices,
+        showingSimilarOffices,
+        setShowingSimilarOffices,
+        nearMe,
+        triggerNearMe,
+        exitNearMe,
         loading,
         initialLoading,
         isOfflineFallback,
@@ -81,10 +92,39 @@ export default function SearchDirectory({
         officeType: activeOfficeType,
         is24Hour: only24Hour,
         delivery: activeDelivery,
+        placeSlug: null as string | null,
     };
 
+    const isShowingVillageNearest = Boolean(
+        !nearMe.active && placeFallback && placeNearestOffices.length > 0 && !showingSimilarOffices
+    );
+    const displayedOffices = nearMe.active
+        ? nearMe.offices
+        : isShowingVillageNearest
+          ? placeNearestOffices
+          : offices;
+    const displayedTotal = nearMe.active
+        ? nearMe.offices.length
+        : isShowingVillageNearest
+          ? placeNearestOffices.length
+          : total;
+    const displayedNextCursor = nearMe.active || isShowingVillageNearest ? null : nextCursor;
+    const activeOriginCoords = nearMe.active
+        ? nearMe.coords
+        : isShowingVillageNearest && placeFallback
+          ? { lat: placeFallback.place.latitude, lon: placeFallback.place.longitude }
+          : null;
+
     const hasActiveFilters = Boolean(
-        query || activeLetter || activeService || activeDivision || activeOfficeType || only24Hour || activeDelivery
+        query ||
+            activePlaceSlug ||
+            nearMe.active ||
+            activeLetter ||
+            activeService ||
+            activeDivision ||
+            activeOfficeType ||
+            only24Hour ||
+            activeDelivery
     );
     const activeFilterCount =
         (activeLetter ? 1 : 0) +
@@ -101,21 +141,36 @@ export default function SearchDirectory({
     };
 
     const submitSearch = () => {
+        exitNearMe();
+        setActivePlaceSlug(null);
         updateUrl(query, searchMode, activeLetter, activeService, currentExtra);
         fetchOffices(query, activeLetter, searchMode, activeService, 0, false, currentExtra);
         scrollToResults();
     };
 
     const handleClearQuery = () => {
+        exitNearMe();
         setQuery("");
+        setActivePlaceSlug(null);
         updateUrl("", searchMode, activeLetter, activeService, currentExtra);
         fetchOffices("", activeLetter, searchMode, activeService, 0, false, currentExtra);
     };
 
     const handleSuggestionClick = (suggestion: string) => {
+        exitNearMe();
         setQuery(suggestion);
+        setActivePlaceSlug(null);
         updateUrl(suggestion, searchMode, activeLetter, activeService, currentExtra);
         fetchOffices(suggestion, activeLetter, searchMode, activeService, 0, false, currentExtra);
+        scrollToResults();
+    };
+
+    const handleSelectPlace = (slug: string, name: string) => {
+        exitNearMe();
+        setQuery(name);
+        setActivePlaceSlug(slug);
+        updateUrl("", "name", null, null, { placeSlug: slug });
+        fetchOffices(name, null, "name", null, 0, false, { placeSlug: slug });
         scrollToResults();
     };
 
@@ -199,7 +254,9 @@ export default function SearchDirectory({
     };
 
     const clearAll = () => {
+        exitNearMe();
         setQuery("");
+        setActivePlaceSlug(null);
         setActiveLetter(null);
         setActiveService(null);
         setActiveDivision(null);
@@ -265,6 +322,7 @@ export default function SearchDirectory({
                             onClear={handleClearQuery}
                             loading={loading}
                             onSuggestionClick={handleSuggestionClick}
+                            onPlaceSelect={handleSelectPlace}
                             onScanAddress={() => {
                                 triggerHaptic("light");
                                 setAddressScanOpen(true);
@@ -325,6 +383,34 @@ export default function SearchDirectory({
                                     );
                                 })}
                             </div>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    triggerHaptic("light");
+                                    if (nearMe.active) {
+                                        exitNearMe();
+                                    } else {
+                                        void triggerNearMe();
+                                    }
+                                }}
+                                disabled={nearMe.locating}
+                                data-testid="mobile-near-me-btn"
+                                aria-pressed={nearMe.active}
+                                className={cn(
+                                    "tap shrink-0 inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-extrabold transition-colors md:border-[1.5px]",
+                                    nearMe.active
+                                        ? "border-foreground bg-primary text-primary-foreground"
+                                        : "border-primary/60 bg-secondary/35 text-foreground"
+                                )}
+                            >
+                                {nearMe.locating ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <LocateFixed className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                                )}
+                                <span>{nearMe.locating ? tPlace("nearMeLocating") : tPlace("nearMe")}</span>
+                            </button>
 
                             <button
                                 type="button"
@@ -477,6 +563,7 @@ export default function SearchDirectory({
                                 onClear={handleClearQuery}
                                 loading={loading}
                                 onSuggestionClick={handleSuggestionClick}
+                                onPlaceSelect={handleSelectPlace}
                                 onScanAddress={() => {
                                     triggerHaptic("light");
                                     setAddressScanOpen(true);
@@ -531,28 +618,38 @@ export default function SearchDirectory({
                         activeDelivery={activeDelivery}
                         handleDeliveryFilter={handleDeliveryFilter}
                         handlePopularSearch={handlePopularSearch}
+                        nearMeActive={nearMe.active}
+                        nearMeLocating={nearMe.locating}
+                        onTriggerNearMe={() => void triggerNearMe()}
+                        onExitNearMe={exitNearMe}
                     />
 
                     <section ref={resultsSectionRef} className="flex-1 w-full min-w-0 scroll-mt-28 lg:scroll-mt-8">
                         <div className="mb-3 md:mb-4 flex items-center justify-between gap-2">
                             <div className="min-w-0">
                                 <h2 className="font-heading text-lg sm:text-2xl md:text-3xl font-extrabold [font-stretch:82%] truncate">
-                                    {activeLetter && query
-                                        ? t("resultsForIn", { query, letter: activeLetter })
-                                        : activeLetter
-                                        ? t("startingWith", { letter: activeLetter })
-                                        : query
-                                        ? t("resultsFor", { query })
-                                        : activeDivision
-                                        ? `${activeDivision} Offices`
-                                        : t("allOffices")}
+                                    {nearMe.active
+                                        ? tPlace("nearMeTitle")
+                                        : isShowingVillageNearest && placeFallback
+                                          ? placeFallback.place.name
+                                          : activeLetter && query
+                                            ? t("resultsForIn", { query, letter: activeLetter })
+                                            : activeLetter
+                                              ? t("startingWith", { letter: activeLetter })
+                                              : query
+                                                ? t("resultsFor", { query })
+                                                : activeDivision
+                                                  ? `${activeDivision} Offices`
+                                                  : t("allOffices")}
                                 </h2>
                                 <p className="mt-0.5 font-mono text-[11px] sm:text-xs text-muted-foreground">
                                     {initialLoading
                                         ? t("searching")
-                                        : isOfflineFallback
-                                            ? tInstall("offlineShowingSaved", { count: total.toLocaleString() })
-                                            : t("found", { count: total.toLocaleString() })}
+                                        : nearMe.active
+                                          ? tPlace("nearMeSubtitle")
+                                          : isOfflineFallback
+                                            ? tInstall("offlineShowingSaved", { count: displayedTotal.toLocaleString() })
+                                            : t("found", { count: displayedTotal.toLocaleString() })}
                                 </p>
                             </div>
 
@@ -647,7 +744,76 @@ export default function SearchDirectory({
                             </div>
                         )}
 
-                        {query && !initialLoading && suggestions.length > 0 && (
+                        {nearMe.errorCode && (
+                            <div
+                                role="alert"
+                                className="mb-4 flex items-center justify-between gap-2 rounded-xl border-2 border-amber-600/60 bg-amber-500/10 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-foreground"
+                            >
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+                                    <span>
+                                        {nearMe.errorCode === "denied"
+                                            ? tPlace("nearMeDenied")
+                                            : nearMe.errorCode === "outside_lk"
+                                              ? tPlace("nearMeOutsideLk")
+                                              : tPlace("nearMeUnavailable")}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={exitNearMe}
+                                    aria-label={t("clear")}
+                                    className="tap rounded p-1 text-muted-foreground hover:text-foreground"
+                                >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                            </div>
+                        )}
+
+                        {nearMe.active && (
+                            <div
+                                data-testid="near-me-active-banner"
+                                className="mb-4 rounded-xl border-2 border-foreground bg-secondary/20 px-3.5 py-2.5 space-y-1.5"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-foreground">
+                                        <LocateFixed className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+                                        <span>{tPlace("nearMeTitle")}</span>
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            triggerHaptic("light");
+                                            exitNearMe();
+                                        }}
+                                        className="tap inline-flex items-center gap-1 rounded-full border border-foreground bg-card px-2.5 py-0.5 text-xs font-bold hover:bg-muted"
+                                    >
+                                        <span>{tPlace("nearMeClear")}</span>
+                                        <X className="h-3 w-3" aria-hidden="true" />
+                                    </button>
+                                </div>
+                                <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+                                    <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                                    <span>{tPlace("distanceDisclaimer")}</span>
+                                </p>
+                            </div>
+                        )}
+
+                        {!nearMe.active && placeFallback && placeNearestOffices.length > 0 && (
+                            <VillageNearestBanner
+                                data={placeFallback}
+                                onSelectAlternatePlace={handleSelectPlace}
+                                similarOfficeCount={!activePlaceSlug ? offices.length : 0}
+                                showingSimilarOffices={showingSimilarOffices}
+                                onToggleSimilarOffices={
+                                    !activePlaceSlug && offices.length > 0
+                                        ? () => setShowingSimilarOffices((v) => !v)
+                                        : undefined
+                                }
+                            />
+                        )}
+
+                        {query && !initialLoading && !isShowingVillageNearest && !nearMe.active && suggestions.length > 0 && (
                             <div
                                 data-testid="search-did-you-mean"
                                 className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-foreground/30 bg-secondary/20 px-3 py-2 text-xs sm:text-sm"
@@ -725,18 +891,19 @@ export default function SearchDirectory({
                         )}
 
                         <DirectoryGrid
-                            offices={offices}
+                            offices={displayedOffices}
                             initialLoading={initialLoading}
                             loading={loading}
                             hasActiveFilters={hasActiveFilters}
                             clearAll={clearAll}
-                            nextCursor={nextCursor}
-                            total={total}
+                            nextCursor={displayedNextCursor}
+                            total={displayedTotal}
                             query={query}
                             activeLetter={activeLetter}
                             searchMode={searchMode}
                             activeService={activeService}
                             extraFilters={currentExtra}
+                            originCoords={activeOriginCoords}
                             fetchOffices={fetchOffices}
                         />
                     </section>

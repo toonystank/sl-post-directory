@@ -3,6 +3,14 @@ import { formatSriLankaPhone, normalizePostalCode } from "./site";
 import { normalizePlaceName, type PlaceDictionary, type PlaceRecord } from "./address-extract";
 import type { RoutingOfficeNode } from "./mail-routing";
 import {
+    isValidSriLankaCoord,
+    selectNearestOffices,
+    type GeoOfficeCandidate,
+    type NearestOfficeResult,
+    type SelectNearestOptions,
+} from "./geo-nearest";
+import type { PlaceType } from "./place-search";
+import {
     boundedDamerauLevenshtein,
     buildSearchableOfficeMeta,
     compareRankedOfficeResults,
@@ -17,7 +25,7 @@ import {
 } from "./office-search";
 
 /**
- * Compact tuple row for a single post office (v3):
+ * Compact tuple row for a single post office (v5):
  * [0] id
  * [1] slug
  * [2] name
@@ -31,6 +39,9 @@ import {
  * [10] rmscIdx (-1 if none, index into `m[]`)
  * [11] controllingIdx (-1 if none, index into `r[]`)
  * [12] hoursIdx (-1 if none, index into `h[]`)
+ * [13] lat (4-decimal float or null)
+ * [14] lon (4-decimal float or null)
+ * [15] coordPrecCode (0=EXACT_POI/ADMIN_VERIFIED, 1=VILLAGE_CENTROID, 2=APPROX_CONTROLLING, -1=none)
  */
 export type CompactOfficeRow = [
     string,
@@ -45,6 +56,9 @@ export type CompactOfficeRow = [
     string?,
     number?,
     number?,
+    number?,
+    (number | null)?,
+    (number | null)?,
     number?
 ];
 
@@ -64,11 +78,28 @@ export interface OfficeIndexSourceRecord {
     slug: string;
     name: string;
     postalCode: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    coordPrecision?: string | null;
     operatingHours?: string | null;
     rmsc?: string | null;
     controllingOfficeId?: string | null;
     services?: string[];
     fields?: { name: string; value: string }[];
+}
+
+function encodeCoordPrecision(precision?: string | null): number {
+    if (precision === "EXACT_POI" || precision === "ADMIN_VERIFIED") return 0;
+    if (precision === "VILLAGE_CENTROID") return 1;
+    if (precision === "APPROX_CONTROLLING") return 2;
+    return -1;
+}
+
+function decodeCoordPrecision(code?: number): string | null {
+    if (code === 0) return "EXACT_POI";
+    if (code === 1) return "VILLAGE_CENTROID";
+    if (code === 2) return "APPROX_CONTROLLING";
+    return null;
 }
 
 const FLAG_IS_24_HOUR = 1 << 0;
@@ -193,6 +224,11 @@ export function encodeOfficeIndex(records: OfficeIndexSourceRecord[]): CompactOf
                 ? idToSortedIdx.get(rec.controllingOfficeId)!
                 : -1;
 
+        const hasValidCoord = isValidSriLankaCoord(rec.latitude, rec.longitude);
+        const latQ = hasValidCoord ? Number(rec.latitude!.toFixed(4)) : null;
+        const lonQ = hasValidCoord ? Number(rec.longitude!.toFixed(4)) : null;
+        const precCode = hasValidCoord ? encodeCoordPrecision(rec.coordPrecision) : -1;
+
         rows[i] = [
             rec.id,
             rec.slug,
@@ -207,14 +243,17 @@ export function encodeOfficeIndex(records: OfficeIndexSourceRecord[]): CompactOf
             rmscIdx,
             controllingIdx,
             hoursIdx,
+            latQ,
+            lonQ,
+            precCode,
         ];
 
         if (i < 16 || i % 37 === 0 || i === sorted.length - 1) {
-            hashChunks.push(`${rec.slug}:${postalCode}:${divIdx}:${flags}:${shortCode}:${rmscIdx}:${hoursIdx}`);
+            hashChunks.push(`${rec.slug}:${postalCode}:${divIdx}:${flags}:${shortCode}:${rmscIdx}:${hoursIdx}:${latQ ?? ""}:${lonQ ?? ""}`);
         }
     }
 
-    const version = `v4-${sorted.length}-${fnv1aHash(hashChunks.join("|"))}`;
+    const version = `v5-${sorted.length}-${fnv1aHash(hashChunks.join("|"))}`;
     return {
         v: version,
         count: sorted.length,
@@ -261,6 +300,9 @@ export function decodeOfficeRowToPostOffice(
         rmscIdx = -1,
         controllingIdx = -1,
         hoursIdx = -1,
+        lat = null,
+        lon = null,
+        precCode = -1,
     ] = row;
 
     const fields: { name: string; value: string }[] = [
@@ -322,6 +364,9 @@ export function decodeOfficeRowToPostOffice(
         slug,
         name,
         postalCode,
+        latitude: typeof lat === "number" ? lat : null,
+        longitude: typeof lon === "number" ? lon : null,
+        coordPrecision: decodeCoordPrecision(precCode),
         operatingHours,
         services,
         fields,
@@ -365,7 +410,13 @@ export interface RichAutocompleteSuggestion {
     slug?: string;
     postalCode?: string;
     division?: string;
-    kind: "office" | "division";
+    district?: string;
+    dsDivision?: string;
+    placeType?: PlaceType;
+    nearestOfficeName?: string;
+    nearestPostalCode?: string;
+    nearestDistanceKm?: number;
+    kind: "office" | "division" | "place";
     matchKind?: SearchMatchKind;
     /** True when matched via phonetic, alias, or typo correction rather than literal text match */
     isCorrection?: boolean;
@@ -710,6 +761,8 @@ export class LocalOfficeSearchEngine {
         }
 
         let rankedRows: PreparedRow[];
+        let topMatchScore: number | null = null;
+        let topMatchKind: SearchMatchKind | null = null;
         let suggestions: SearchResponse["suggestions"];
 
         if (!rawInput) {
@@ -730,6 +783,8 @@ export class LocalOfficeSearchEngine {
                 }
             }
             scored.sort(compareRankedOfficeResults);
+            topMatchScore = scored[0]?.score ?? null;
+            topMatchKind = scored[0]?.matchKind ?? null;
             rankedRows = scored.map((s) => s.item);
 
             if (mode === "name" && cursor === 0) {
@@ -755,6 +810,7 @@ export class LocalOfficeSearchEngine {
             offices,
             total,
             nextCursor,
+            ...(rawInput ? { topMatchScore, topMatchKind } : {}),
             ...(suggestions ? { suggestions } : {}),
         };
     }
@@ -869,5 +925,78 @@ export class LocalOfficeSearchEngine {
 
     autocomplete(rawQ: string, mode: "name" | "division" | "all" = "name", maxResults = 5): string[] {
         return this.autocompleteRich(rawQ, mode, maxResults).map((s) => s.label);
+    }
+
+    /**
+     * Instant offline GPS "Near Me" lookup over all geocoded Sri Lanka post offices (< 3ms).
+     */
+    findNearby(
+        lat: number,
+        lon: number,
+        options: SelectNearestOptions = {}
+    ): { results: NearestOfficeResult[]; offices: PostOffice[] } {
+        const candidates: GeoOfficeCandidate[] = [];
+        for (const item of this.prepared) {
+            const row = item.row;
+            const rLat = row[13];
+            const rLon = row[14];
+            if (typeof rLat !== "number" || typeof rLon !== "number") continue;
+            const ctrlIdx = row[11] ?? -1;
+            const ctrlRow = ctrlIdx >= 0 ? this.index.r[ctrlIdx] : undefined;
+            const divIdx = row[4];
+            const typeIdx = row[5];
+            const flags = row[7];
+            const rmscIdx = row[10] ?? -1;
+            const hoursIdx = row[12] ?? -1;
+            candidates.push({
+                id: row[0],
+                slug: row[1],
+                name: row[2],
+                postalCode: row[3],
+                shortCode: row[9] || undefined,
+                type: typeIdx >= 0 ? this.index.t[typeIdx] || "Post Office" : "Post Office",
+                grade: (flags & FLAG_IS_SUPRA) !== 0 ? "Supra" : undefined,
+                division: divIdx >= 0 ? this.index.d[divIdx] : undefined,
+                delivery:
+                    (flags & FLAG_DELIVERY_YES) !== 0
+                        ? "Yes"
+                        : (flags & FLAG_DELIVERY_NO) !== 0
+                          ? "No"
+                          : "",
+                phone: row[6] || undefined,
+                rmsc: rmscIdx >= 0 && this.index.m?.[rmscIdx] ? this.index.m[rmscIdx] : null,
+                operatingHours: hoursIdx >= 0 && this.index.h?.[hoursIdx] ? this.index.h[hoursIdx] : null,
+                latitude: rLat,
+                longitude: rLon,
+                coordPrecision: decodeCoordPrecision(row[15]),
+                controllingOffice: ctrlRow
+                    ? {
+                          id: ctrlRow[0],
+                          slug: ctrlRow[1],
+                          name: ctrlRow[2],
+                          postalCode: ctrlRow[3],
+                          shortCode: ctrlRow[9] || undefined,
+                      }
+                    : null,
+            });
+        }
+
+        const results = selectNearestOffices(lat, lon, candidates, options);
+        const offices: PostOffice[] = [];
+        for (const res of results) {
+            const row = this.slugMap.get(res.slug);
+            if (!row) continue;
+            const decoded = decodeOfficeRowToPostOffice(
+                this.index,
+                row,
+                this.childrenByParentId.get(row[0])
+            );
+            offices.push({
+                ...decoded,
+                distanceKm: res.distanceKm,
+                nearestRoles: res.roles,
+            });
+        }
+        return { results, offices };
     }
 }

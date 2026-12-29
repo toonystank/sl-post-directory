@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth-guard";
 import { verifySameOrigin } from "@/lib/csrf";
 import { prisma } from "@/lib/prisma";
 import { invalidateOfficeIndexCache } from "@/lib/server-caches";
+import { recomputeNearbyPlacesInDb } from "@/lib/places-db";
 import { extractValidatedDynamicFields, updateOfficeSchema } from "@/lib/validations";
 
 function revalidateOfficeDirectory(slug?: string) {
@@ -141,6 +142,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
                     ...(rmsc !== undefined && { rmsc: rmsc || null }),
                     ...(latitude !== undefined && { latitude }),
                     ...(longitude !== undefined && { longitude }),
+                    ...(latitude !== undefined &&
+                        longitude !== undefined &&
+                        latitude !== null &&
+                        longitude !== null && { coordPrecision: "ADMIN_VERIFIED" }),
                     ...(controllingOfficeId !== undefined && { controllingOfficeId: controllingOfficeId || null }),
                     ...(sanitizedChildIds !== undefined && {
                         controlledOffices: {
@@ -180,6 +185,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         });
 
         revalidateOfficeDirectory(result.slug);
+
+        if (
+            typeof result.latitude === "number" &&
+            typeof result.longitude === "number" &&
+            (latitude !== undefined || longitude !== undefined)
+        ) {
+            void recomputeNearbyPlacesInDb(result.latitude, result.longitude);
+        }
 
         return NextResponse.json({ success: true, office: result });
     } catch (error: unknown) {

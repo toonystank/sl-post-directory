@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslations } from "next-intl";
-import { Building2, Clock, MapPin } from "lucide-react";
+import { Building2, Clock, LocateFixed, Loader2, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SearchMode, POPULAR_SEARCHES } from "./types";
 import { LetterKeypad, ServiceToggles } from "./filters";
@@ -27,6 +27,10 @@ interface DirectorySidebarProps {
     activeDelivery: "yes" | "no" | null;
     handleDeliveryFilter: (delivery: "yes" | "no" | null) => void;
     handlePopularSearch: (term: string) => void;
+    nearMeActive?: boolean;
+    nearMeLocating?: boolean;
+    onTriggerNearMe?: () => void;
+    onExitNearMe?: () => void;
 }
 
 function SectionHeading({
@@ -73,13 +77,48 @@ export default function DirectorySidebar({
     activeDelivery,
     handleDeliveryFilter,
     handlePopularSearch,
+    nearMeActive = false,
+    nearMeLocating = false,
+    onTriggerNearMe,
+    onExitNearMe,
 }: DirectorySidebarProps) {
     const t = useTranslations("Search");
     const tf = useTranslations("Filters");
+    const tPlace = useTranslations("PlaceSearch");
 
     return (
         <aside className="hidden lg:block w-[17.5rem] shrink-0">
             <div className="sticky top-[5.5rem] max-h-[calc(100dvh-6.5rem)] overflow-y-auto scrollbar-hide space-y-6 pb-6 pr-1">
+                {onTriggerNearMe && (
+                    <section>
+                        <button
+                            type="button"
+                            onClick={() => (nearMeActive && onExitNearMe ? onExitNearMe() : onTriggerNearMe())}
+                            disabled={nearMeLocating}
+                            data-testid="sidebar-near-me-btn"
+                            aria-pressed={nearMeActive}
+                            className={cn(
+                                "tap flex w-full items-center justify-between gap-2 rounded-md border-2 px-3 py-2.5 text-sm font-extrabold transition-colors",
+                                nearMeActive
+                                    ? "border-foreground bg-primary text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))]"
+                                    : "border-foreground bg-secondary/30 text-foreground hover:bg-secondary/50 shadow-[0_2px_0_0_hsl(var(--foreground))]"
+                            )}
+                        >
+                            <span className="flex items-center gap-2">
+                                {nearMeLocating ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <LocateFixed className="h-4 w-4" aria-hidden="true" />
+                                )}
+                                <span>{nearMeLocating ? tPlace("nearMeLocating") : tPlace("nearMe")}</span>
+                            </span>
+                            <span className="font-mono text-[10px] uppercase">
+                                {nearMeActive ? "ON" : "GPS"}
+                            </span>
+                        </button>
+                    </section>
+                )}
+
                 <section>
                     <SectionHeading>{t("searchBy")}</SectionHeading>
                     <div className="grid grid-cols-2 gap-2">

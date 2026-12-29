@@ -1,0 +1,193 @@
+{
+  "generatedAt": "2026-12-29T13:48:16.422Z",
+  "totalPlaces": 66533,
+  "withSinhala": 49952,
+  "withTamil": 49663,
+  "indexablePages": 714,
+  "outOfBounds": 0,
+  "byType": {
+    "DS_DIVISION": 339,
+    "TOWN": 1824,
+    "SUBURB": 375,
+    "GN_DIVISION": 13071,
+    "VILLAGE": 45379,
+    "HAMLET": 797,
+    "ESTATE": 4748
+  },
+  "byPrecision": {
+    "EXACT_POINT": 31630,
+    "DS_CENTROID": 169,
+    "GN_CENTROID": 34734
+  },
+  "byDistrict": {
+    "Ampara": 1367,
+    "Anuradhapura": 3984,
+    "Badulla": 3872,
+    "Batticaloa": 1609,
+    "Colombo": 2139,
+    "Galle": 3846,
+    "Gampaha": 3412,
+    "Hambantota": 2167,
+    "Jaffna": 1962,
+    "Kalutara": 4011,
+    "Kandy": 5205,
+    "Kegalle": 2960,
+    "Kilinochchi": 525,
+    "Kurunegala": 7664,
+    "Mannar": 974,
+    "Matale": 2226,
+    "Matara": 3079,
+    "Monaragala": 2118,
+    "Mullaitivu": 818,
+    "Nuwara Eliya": 3085,
+    "Polonnaruwa": 1031,
+    "Puttalam": 2632,
+    "Ratnapura": 4122,
+    "Trincomalee": 956,
+    "Vavuniya": 769
+  },
+  "spotChecks": {
+    "Karachchi": [
+      {
+        "slug": "karachchi-kilinochchi",
+        "name": "Karachchi",
+        "nameSi": "කරච්චි",
+        "nameTa": "கரைச்சி",
+        "type": "DS_DIVISION",
+        "ds": "Karachchi",
+        "district": "Kilinochchi",
+        "lat": 9.376936,
+        "lon": 80.376604,
+        "precision": "EXACT_POINT",
+        "indexable": true
+      }
+    ],
+    "Thunukkai": [
+      {
+        "slug": "thunukkai-mullaitivu",
+        "name": "Thunukkai",
+        "nameSi": "තුනුක්කායි",
+        "nameTa": "துணுக்காய்",
+        "type": "DS_DIVISION",
+        "ds": "Thunukkai",
+        "district": "Mullaitivu",
+        "lat": 9.143182,
+        "lon": 80.270867,
+        "precision": "EXACT_POINT",
+        "indexable": true
+      }
+    ],
+    "Bambarakanda": [
+      {
+        "slug": "bambarakanda-badulla",
+        "name": "Bambarakanda",
+        "nameSi": null,
+        "nameTa": null,
+        "type": "VILLAGE",
+        "ds": "Haldummulla",
+        "district": "Badulla",
+        "lat": 6.69811,
+        "lon": 81.057558,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      }
+    ],
+    "Pahala Bomiriya": [
+      {
+        "slug": "pahala-bomiriya-a-colombo",
+        "name": "Pahala Bomiriya A",
+        "nameSi": "පහළ බෝමිරිය",
+        "nameTa": "பஹள ‍‍போமிரிய",
+        "type": "GN_DIVISION",
+        "ds": "Kaduwela",
+        "district": "Colombo",
+        "lat": 6.940387,
+        "lon": 80.000802,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      }
+    ],
+    "Medagama": [
+      {
+        "slug": "medagama-monaragala",
+        "name": "Medagama",
+        "nameSi": "මැදගම",
+        "nameTa": "மெதகமை",
+        "type": "DS_DIVISION",
+        "ds": "Medagama",
+        "district": "Monaragala",
+        "lat": 7.034514,
+        "lon": 81.275998,
+        "precision": "EXACT_POINT",
+        "indexable": true
+      },
+      {
+        "slug": "medagama-anuradhapura",
+        "name": "Medagama",
+        "nameSi": "මැදගම",
+        "nameTa": "மெதகம",
+        "type": "GN_DIVISION",
+        "ds": "Kekirawa",
+        "district": "Anuradhapura",
+        "lat": 8,
+        "lon": 80.6435,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      },
+      {
+        "slug": "medagama-rambewa-anuradhapura",
+        "name": "Medagama",
+        "nameSi": "මැදගම",
+        "nameTa": "மெதகம",
+        "type": "GN_DIVISION",
+        "ds": "Rambewa",
+        "district": "Anuradhapura",
+        "lat": 8.4754,
+        "lon": 80.4222,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      },
+      {
+        "slug": "medagama-thalawa-anuradhapura",
+        "name": "Medagama",
+        "nameSi": "මැදගම",
+        "nameTa": "மெதகம",
+        "type": "GN_DIVISION",
+        "ds": "Thalawa",
+        "district": "Anuradhapura",
+        "lat": 8.13333,
+        "lon": 80.43333,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      },
+      {
+        "slug": "medagama-badulla",
+        "name": "Medagama",
+        "nameSi": "මැදගම",
+        "nameTa": "மெதகம",
+        "type": "GN_DIVISION",
+        "ds": "Hali-Ela",
+        "district": "Badulla",
+        "lat": 6.938848,
+        "lon": 81.069427,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      }
+    ],
+    "Udugampola": [
+      {
+        "slug": "udugampola-gampaha",
+        "name": "Udugampola",
+        "nameSi": null,
+        "nameTa": null,
+        "type": "TOWN",
+        "ds": "Minuwangoda",
+        "district": "Gampaha",
+        "lat": 7.126368,
+        "lon": 79.981477,
+        "precision": "EXACT_POINT",
+        "indexable": false
+      }
+    ]
+  }
+}

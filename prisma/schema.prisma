@@ -18,6 +18,7 @@ model PostOffice {
   postalCode     String
   latitude       Float?
   longitude      Float?
+  coordPrecision String?
   operatingHours String?
   services       String[]          @default([])
   createdAt           DateTime          @default(now())
@@ -34,6 +35,38 @@ model PostOffice {
 
   @@index([postalCode])
   @@index([name])
+  @@index([latitude, longitude])
+}
+
+model Place {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  name           String
+  nameSi         String?
+  nameTa         String?
+  altNames       String[] @default([])
+  placeType      String   // DS_DIVISION, TOWN, SUBURB, GN_DIVISION, VILLAGE, HAMLET, ESTATE
+  gnCode         String?
+  dsDivision     String
+  district       String
+  province       String
+  latitude       Float
+  longitude      Float
+  coordPrecision String   // EXACT_POINT, GN_CENTROID, DS_CENTROID
+  population     Int      @default(0)
+  indexable      Boolean  @default(false)
+  phoneticStrict String
+  phoneticLoose  String
+  nearestOffices Json     // Precomputed Top-5 NearestOfficeResult[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([district])
+  @@index([dsDivision])
+  @@index([indexable])
+  @@index([phoneticStrict])
+  @@index([phoneticLoose])
+  @@index([latitude, longitude])
 }
 
 model CommunityPhoto {

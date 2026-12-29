@@ -209,11 +209,9 @@ export const COUNTRY_ALIASES: Record<string, string> = {
     mumbai: "IN",
     delhi: "IN",
     maldives: "MV",
-    male: "MV",
     bangladesh: "BD",
     dhaka: "BD",
     pakistan: "PK",
-    karachi: "PK",
     nepal: "NP",
     kathmandu: "NP",
     // Middle East
@@ -281,6 +279,26 @@ export const COUNTRY_ALIASES: Record<string, string> = {
     southafrica: "ZA",
     kenya: "KE",
 };
+
+/**
+ * Foreign city aliases that collide with Sri Lankan places/villages (e.g. "Karachi" vs "Karachchi",
+ * Kilinochchi; "Male" vs Sri Lankan place tokens) — only treated as international destinations
+ * when paired with an explicit weight, shipping/postage keyword, or country name.
+ */
+const CONTEXTUAL_FOREIGN_CITY_ALIASES: Record<string, string> = {
+    karachi: "PK",
+    male: "MV",
+};
+
+/** Sri Lankan place/estate phrases that contain foreign country names and must NOT hijack to international rates. */
+const SRI_LANKAN_PLACE_COUNTRY_EXCEPTIONS = [
+    /\bchina\s*bay\b/i,
+    /\bnew\s*zealand\s*(?:farm|estate)\b/i,
+    /\b(?:norway|denmark|scotland|singapore|london|india)\s*(?:estate|hill|colony|watta|garden|village|town)\b/i,
+];
+
+const INTERNATIONAL_CONTEXT_RE =
+    /\b(kg|kgs|kilo|kilos|g|gm|gms|gram|grams|ems|air|sea|surface|ship|shipping|postage|rate|rates|tariff|tariffs|price|cost|send|parcel|letter|packet|pakistan|maldives)\b/i;
 
 const STOP_WORDS = new Set([
     "to",
@@ -440,6 +458,19 @@ export function matchSmartCountry(
 
     const lowerFull = trimmed.toLowerCase();
     const collapsedFull = lowerFull.replace(/[^a-z0-9]/g, "");
+
+    // Guard against Sri Lankan places/estates containing foreign country names (e.g. "China Bay", "New Zealand Farm")
+    if (
+        !INTERNATIONAL_CONTEXT_RE.test(lowerFull) &&
+        SRI_LANKAN_PLACE_COUNTRY_EXCEPTIONS.some((re) => re.test(lowerFull))
+    ) {
+        return null;
+    }
+
+    // Contextual foreign city aliases ("karachi 2kg" -> PK, but bare "karachi" lets Sri Lanka's Karachchi resolve!)
+    if (CONTEXTUAL_FOREIGN_CITY_ALIASES[collapsedFull]) {
+        return null;
+    }
 
     // 1. Direct multi-word or alias match on the full cleaned text
     if (COUNTRY_ALIASES[collapsedFull]) {
@@ -652,7 +683,25 @@ export function parseSmartSearchIntent(
     }
 
     // 2. Check International Country intent (e.g., "thaiwan", "taiwan 5kg", "uk 250g", "japan ems")
-    const countryMatch = matchSmartCountry(cleanedQuery || trimmed, config);
+    const hasIntlContext = hasExplicitWeight || INTERNATIONAL_CONTEXT_RE.test(lower);
+    let countryMatch = matchSmartCountry(cleanedQuery || trimmed, config);
+    if (!countryMatch && hasIntlContext) {
+        const cleanedTokens = (cleanedQuery || trimmed)
+            .toLowerCase()
+            .split(/\s+/)
+            .map((t) => t.replace(/[^a-z]/g, ""))
+            .filter(Boolean);
+        for (const tok of cleanedTokens) {
+            if (CONTEXTUAL_FOREIGN_CITY_ALIASES[tok]) {
+                countryMatch = {
+                    countryCode: CONTEXTUAL_FOREIGN_CITY_ALIASES[tok],
+                    matchedToken: tok,
+                    isFuzzyMatch: true,
+                };
+                break;
+            }
+        }
+    }
     if (countryMatch) {
         const country =
             config.emsCountries.find((c) => c.code === countryMatch.countryCode) ??

@@ -2,6 +2,7 @@ import { MetadataRoute } from "next";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { getAllPosts } from "@/lib/blog";
 import { loadLocalOffices } from "@/lib/local-sqlite";
+import { getIndexablePlacesForSitemap } from "@/lib/places-db";
 import { DEFAULT_RATE_CONFIG } from "@/lib/postage-rates";
 import { countryToSlug } from "@/lib/rates-seo";
 import { classifyOfficeSitemapTier, sortOfficesForSitemap } from "@/lib/seo-office";
@@ -134,9 +135,10 @@ async function getSitemapOfficesAndDivisions(): Promise<{
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-    const [{ offices, divisions }, posts] = await Promise.all([
+    const [{ offices, divisions }, posts, indexablePlaces] = await Promise.all([
         getSitemapOfficesAndDivisions(),
         getAllPosts(),
+        getIndexablePlacesForSitemap(),
     ]);
 
     const latestOfficeUpdate = offices.reduce<Date>(
@@ -217,6 +219,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         });
     });
 
+    // 7. Tier-1 Indexable Sri Lanka DS Division & Major Non-PO Town Hubs (~700 hubs;
+    //    smaller villages remain shareable via on-demand ISR with noindex to protect crawl budget)
+    const placeHubUrls: MetadataRoute.Sitemap = indexablePlaces.map((place) =>
+        canonicalEntry(`/place/${place.slug}`, {
+            lastModified: latestOfficeUpdate,
+            changeFrequency: "monthly",
+            priority: place.placeType === "DS_DIVISION" ? 0.78 : 0.7,
+        })
+    );
+
     return [
         ...trilingualCoreUrls,
         ...englishCoreUrls,
@@ -224,5 +236,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         ...countryUrls,
         ...blogUrls,
         ...officeUrls,
+        ...placeHubUrls,
     ];
 }

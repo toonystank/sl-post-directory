@@ -33,13 +33,15 @@ interface Office {
     rmsc: string | null;
     latitude: number | null;
     longitude: number | null;
+    coordPrecision?: string | null;
     _count?: { fields: number };
 }
 
-type OfficeFilter = "all" | "missing_gps" | "missing_hours" | "has_services";
+type OfficeFilter = "all" | "approx_gps" | "missing_gps" | "missing_hours" | "has_services";
 
 const FILTER_OPTIONS: Array<{ id: OfficeFilter; label: string }> = [
     { id: "all", label: "All Offices" },
+    { id: "approx_gps", label: "Needs Exact Pin" },
     { id: "missing_gps", label: "Missing GPS" },
     { id: "missing_hours", label: "Missing Hours" },
     { id: "has_services", label: "Has Services" },
@@ -378,7 +380,24 @@ export default function AdminOfficeManager({
                                             <td className="px-4 py-3">
                                                 <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
                                                     {office.latitude !== null && office.longitude !== null ? (
-                                                        <span className="text-status-open font-semibold">GPS</span>
+                                                        office.coordPrecision === "APPROX_CONTROLLING" ? (
+                                                            <span
+                                                                className="text-amber-700 dark:text-amber-300 font-semibold"
+                                                                title="Approximate pin inherited from controlling post office"
+                                                            >
+                                                                Approx GPS
+                                                            </span>
+                                                        ) : (
+                                                            <span
+                                                                className="text-status-open font-semibold"
+                                                                title={office.coordPrecision || "GPS set"}
+                                                            >
+                                                                {office.coordPrecision === "ADMIN_VERIFIED" ||
+                                                                office.coordPrecision === "EXACT_POI"
+                                                                    ? "Exact GPS"
+                                                                    : "GPS"}
+                                                            </span>
+                                                        )
                                                     ) : (
                                                         <span className="text-muted-foreground">No GPS</span>
                                                     )}
@@ -475,7 +494,11 @@ export default function AdminOfficeManager({
                                                 <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
                                                     <span className="inline-flex items-center gap-1">
                                                         <MapPin className="h-3 w-3" aria-hidden="true" />
-                                                        {office.latitude !== null ? "GPS Set" : "No GPS"}
+                                                        {office.latitude !== null
+                                                            ? office.coordPrecision === "APPROX_CONTROLLING"
+                                                                ? "Approx GPS"
+                                                                : "GPS Set"
+                                                            : "No GPS"}
                                                     </span>
                                                     <span className="inline-flex items-center gap-1">
                                                         <Clock className="h-3 w-3" aria-hidden="true" />

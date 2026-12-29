@@ -8,6 +8,8 @@ import {
     ChevronDown,
     Copy,
     Check,
+    MapPin,
+    Navigation,
     Phone,
     Route,
     CheckCircle2,
@@ -17,6 +19,7 @@ import { m, AnimatePresence } from "motion/react";
 import { useLocale, useTranslations } from "next-intl";
 import { PostOffice } from "./types";
 import { getPostOfficeStatus } from "@/lib/holidays";
+import { buildGoogleMapsDirectionsUrl, formatDistanceLabel } from "@/lib/geo-nearest";
 import { formatSriLankaPhone, normalizePostalCode } from "@/lib/site";
 import { triggerHaptic } from "@/lib/haptics";
 import { useStaffStation } from "@/context/StaffStationContext";
@@ -27,13 +30,15 @@ import { cn } from "@/lib/utils";
 interface PostOfficeCardProps {
     office: PostOffice;
     index: number;
+    originCoords?: { lat: number; lon: number } | null;
 }
 
 /**
  * Mobile-first neo-brutalist office card showing name, short code, copyable postcode,
- * live status, delivery badge, Controlling Office link, RMSC hub, and 1-tap Call/Route actions.
+ * live status, delivery badge, Controlling Office link, RMSC hub, optional proximity
+ * distance/role badges, and 1-tap Call/Directions/Route actions.
  */
-const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOfficeCardProps) {
+const PostOfficeCard = React.memo(function PostOfficeCard({ office, originCoords }: PostOfficeCardProps) {
     const [isExpanded, setIsExpanded] = useState(false);
     const [copied, setCopied] = useState(false);
     const locale = useLocale();
@@ -42,6 +47,7 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
     const tActions = useTranslations("Actions");
     const tOffice = useTranslations("Office");
     const tStaff = useTranslations("Staff");
+    const tPlace = useTranslations("PlaceSearch");
     const { station, hydrated, mailRoutingEnabled } = useStaffStation();
     const isMyStation = hydrated && station?.slug === office.slug;
 
@@ -85,8 +91,47 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
         }
     };
 
+    const hasDistance = typeof office.distanceKm === "number" && Number.isFinite(office.distanceKm);
+    const roles = office.nearestRoles ?? [];
+    const directionsHref =
+        hasDistance && typeof office.latitude === "number" && typeof office.longitude === "number"
+            ? buildGoogleMapsDirectionsUrl(
+                  office.latitude,
+                  office.longitude,
+                  originCoords?.lat,
+                  originCoords?.lon
+              )
+            : null;
+
     return (
         <li className="cv-auto rounded-2xl border border-border bg-card shadow-[var(--shadow-elev-1)] md:rounded-xl md:border-2 md:border-foreground md:shadow-[0_2px_0_0_hsl(var(--foreground))] transition-transform duration-150 hover:-translate-y-0.5 hover:border-primary/80 overflow-hidden">
+            {/* Proximity Role & Distance Header Strip (shown for Village Nearest & GPS Near Me) */}
+            {hasDistance && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border/80 bg-secondary/15 px-3 py-1.5 sm:px-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {roles.includes("nearest") && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/70 bg-primary px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase text-primary-foreground">
+                                {tPlace("badgeNearest")}
+                            </span>
+                        )}
+                        {roles.includes("nearest_delivery") && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-700/50 bg-emerald-600/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-emerald-900 dark:text-emerald-200">
+                                {tPlace("badgeNearestDelivery")}
+                            </span>
+                        )}
+                        {roles.includes("nearest_main") && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/45 bg-card px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
+                                {tPlace("badgeNearestMain")}
+                            </span>
+                        )}
+                    </div>
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-extrabold text-foreground tabular-nums">
+                        <MapPin className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
+                        <span>{tPlace("away", { distance: formatDistanceLabel(office.distanceKm!, locale) })}</span>
+                    </span>
+                </div>
+            )}
+
             {/* Primary Info & Postcode Row */}
             <div className="px-3 pt-2.5 pb-2 sm:px-4 sm:pt-3 sm:pb-2.5">
                 <div className="flex items-start justify-between gap-2.5 sm:gap-4">
@@ -250,6 +295,19 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office }: PostOffice
                     >
                         <Phone className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
                         <span className="truncate">{primaryPhone}</span>
+                    </a>
+                )}
+
+                {directionsHref && (
+                    <a
+                        href={directionsHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`${tPlace("directions")} ${office.name}`}
+                        className="tap flex h-9 sm:h-10 items-center justify-center gap-1.5 px-2 text-foreground hover:bg-secondary/35 transition-colors"
+                    >
+                        <Navigation className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
+                        <span className="truncate">{tPlace("directions")}</span>
                     </a>
                 )}
 

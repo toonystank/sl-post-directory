@@ -8,12 +8,15 @@ import {
     Building2,
     CheckCircle2,
     Compass,
+    MapPin,
     PenLine,
     Phone,
     XCircle,
 } from "lucide-react";
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { getLocalOfficeBySlug, getLocalOfficesByDivision } from "@/lib/local-sqlite";
+import { getNearbyPlacesForOffice } from "@/lib/places-db";
+import { formatDistanceLabel } from "@/lib/geo-nearest";
 import { parseOperatingHours } from "@/lib/holidays";
 import { inferHubFromOffice } from "@/lib/mail-routing";
 import { safeJsonLd } from "@/lib/security";
@@ -335,10 +338,12 @@ export default async function OfficeDetails({
     const divisionRaw =
         office.fields.find((f) => f.name === "Division")?.value?.trim() || "";
 
-    const [t, reviewSummary, divisionSiblings] = await Promise.all([
+    const [t, tPlace, reviewSummary, divisionSiblings, nearbyVillages] = await Promise.all([
         getTranslations("Office"),
+        getTranslations("PlaceSearch"),
         getApprovedReviewSummary(office.id, office.reviews),
         divisionRaw ? findDivisionSiblings(divisionRaw) : Promise.resolve([]),
+        getNearbyPlacesForOffice(office.slug, 12),
     ]);
 
     const getField = (name: string) =>
@@ -1072,6 +1077,41 @@ export default async function OfficeDetails({
                     officeId={office.id}
                 />
             </section>
+
+            {/* Nearby Villages & Areas Served */}
+            {nearbyVillages.length > 0 && (
+                <section className="border-b-2 border-foreground py-8 space-y-3.5">
+                    <div>
+                        <h2 className="font-heading text-xl font-extrabold [font-stretch:82%]">
+                            {tPlace("nearbyVillagesHeading")}
+                        </h2>
+                        <p className="text-sm text-muted-foreground mt-0.5">
+                            {tPlace("nearbyVillagesSubtitle", { office: office.name })}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {nearbyVillages.map((v) => (
+                            <Link
+                                key={v.slug}
+                                href={`/place/${v.slug}`}
+                                className="tap inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-foreground/45 bg-card px-3 py-1.5 text-xs font-semibold hover:border-foreground hover:bg-secondary/35 transition-colors"
+                            >
+                                <MapPin className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
+                                <span>
+                                    {locale === "si" && v.nameSi
+                                        ? v.nameSi
+                                        : locale === "ta" && v.nameTa
+                                          ? v.nameTa
+                                          : v.name}
+                                </span>
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                    {formatDistanceLabel(v.distanceKm, locale)}
+                                </span>
+                            </Link>
+                        ))}
+                    </div>
+                </section>
+            )}
 
             {/* Internal Crawl Mesh: Nearby / Same Division Post Offices & Postal Tools */}
             {relatedDivisionOffices.length > 0 && division && divisionSlug && (

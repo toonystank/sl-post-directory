@@ -1,0 +1,434 @@
+{
+  "generatedAt": "2026-12-29T13:52:19.085Z",
+  "totalOffices": 4036,
+  "verifiedGeocoded": 3739,
+  "verifiedCoveragePct": 92.64,
+  "approxControllingFallback": 297,
+  "completelyUnresolved": 0,
+  "existingOsmRejectedOutOfDistrict": 4,
+  "controllingDistanceOutliersOver40km": 4,
+  "mainOfficesVerified": "655 / 658 (99.5%)",
+  "subOfficesVerified": "3084 / 3378 (91.3%)",
+  "byTier": {
+    "T3B_PLACE_LOOSE": 69,
+    "T3A_PLACE_STRICT": 1689,
+    "T5_APPROX_CONTROLLING": 297,
+    "T0_EXISTING_OSM": 315,
+    "T3E_BORDER_NEIGHBOR": 57,
+    "T2_CITIES_SQL": 1148,
+    "T4_FUZZY_DISTRICT": 123,
+    "T1_OSM_PO_V2": 97,
+    "T3C_QUALIFIER_STRIP": 163,
+    "T3D_COMPOUND_DISTRICT": 56,
+    "T0B_CURATED_LANDMARK": 18,
+    "T4B_FUZZY_BORDER": 4
+  },
+  "byPrecision": {
+    "VILLAGE_CENTROID": 3309,
+    "APPROX_CONTROLLING": 297,
+    "EXACT_POI": 430
+  },
+  "sampleUnresolved": [],
+  "kilinochchiAudit": [
+    {
+      "name": "Akkarayankulam",
+      "code": "42640",
+      "type": "Sub Post Office",
+      "lat": 9.310597,
+      "lon": 80.316329,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Aliyawalai",
+      "code": "42565",
+      "type": "Sub Post Office",
+      "lat": 9.592632,
+      "lon": 80.439145,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Ambalnagar",
+      "code": "42338",
+      "type": "Sub Post Office",
+      "lat": 9.350092,
+      "lon": 80.433186,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Ambalnagar (GN_DIVISION)"
+    },
+    {
+      "name": "Cheddiyakurichchi",
+      "code": "42603",
+      "type": "Sub Post Office",
+      "lat": 9.5066,
+      "lon": 80.2354,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Cheddiakurichchi (GN_DIVISION)"
+    },
+    {
+      "name": "Chempaiyanpattu",
+      "code": "42560",
+      "type": "Sub Post Office",
+      "lat": 9.641738,
+      "lon": 80.376455,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T4B_FUZZY_BORDER",
+      "detail": "Chempian Pattu (Jaffna)"
+    },
+    {
+      "name": "Chundikulam",
+      "code": "42567",
+      "type": "Sub Post Office",
+      "lat": 9.48333,
+      "lon": 80.56667,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Chundikulam (VILLAGE)"
+    },
+    {
+      "name": "Eluthumadduwal",
+      "code": "42580",
+      "type": "Sub Post Office",
+      "lat": 9.6553,
+      "lon": 80.2757,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3E_BORDER_NEIGHBOR",
+      "detail": "Eluthumadduval South (Jaffna)"
+    },
+    {
+      "name": "Iranaitivu",
+      "code": "42630",
+      "type": "Sub Post Office",
+      "lat": 9.288662,
+      "lon": 79.988811,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Iranaithivu (GN_DIVISION)"
+    },
+    {
+      "name": "Iyakachchi",
+      "code": "42520",
+      "type": "Sub Post Office",
+      "lat": 9.56601,
+      "lon": 80.395476,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Kalmadunagar",
+      "code": "42409",
+      "type": "Sub Post Office",
+      "lat": 9.370026,
+      "lon": 80.511466,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Kalmadunagar (GN_DIVISION)"
+    },
+    {
+      "name": "Kandawalai",
+      "code": "42508",
+      "type": "Sub Post Office",
+      "lat": 9.451559,
+      "lon": 80.500817,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T2_CITIES_SQL",
+      "detail": "Kandavalai (no-code)"
+    },
+    {
+      "name": "Karadipokku",
+      "code": "42413",
+      "type": "Sub Post Office",
+      "lat": 9.399011,
+      "lon": 80.409688,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Karadipokku (VILLAGE)"
+    },
+    {
+      "name": "Kawutharimunai",
+      "code": "42608",
+      "type": "Sub Post Office",
+      "lat": 9.5713,
+      "lon": 80.1086,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3E_BORDER_NEIGHBOR",
+      "detail": "Kavutharimunai (Jaffna)"
+    },
+    {
+      "name": "Kilali",
+      "code": "42585",
+      "type": "Sub Post Office",
+      "lat": 9.617143,
+      "lon": 80.272299,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Kilaly (GN_DIVISION)"
+    },
+    {
+      "name": "Kilinochchi",
+      "code": "42400",
+      "type": "Post Office",
+      "lat": 9.393504,
+      "lon": 80.407718,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Konavil",
+      "code": "42645",
+      "type": "Sub Post Office",
+      "lat": 9.362872,
+      "lon": 80.325643,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Konavil (GN_DIVISION)"
+    },
+    {
+      "name": "Kunchuparanthan",
+      "code": "42501",
+      "type": "Sub Post Office",
+      "lat": 9.433831,
+      "lon": 80.346112,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Kunchup Paranthan (VILLAGE)"
+    },
+    {
+      "name": "Mulliyan",
+      "code": "42570",
+      "type": "Sub Post Office",
+      "lat": 9.56284,
+      "lon": 80.463917,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3E_BORDER_NEIGHBOR",
+      "detail": "Mulliyan (Jaffna)"
+    },
+    {
+      "name": "Murusumoddai",
+      "code": "42505",
+      "type": "Sub Post Office",
+      "lat": 9.440757,
+      "lon": 80.453975,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T4_FUZZY_DISTRICT",
+      "detail": "Murasumoddai (d=1)"
+    },
+    {
+      "name": "Pallai",
+      "code": "42550",
+      "type": "Post Office",
+      "lat": 9.610065,
+      "lon": 80.32896,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Pallavarayankaddu",
+      "code": "42615",
+      "type": "Sub Post Office",
+      "lat": 9.299449,
+      "lon": 80.156229,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Pallavarayankaddu (VILLAGE)"
+    },
+    {
+      "name": "Paranthan",
+      "code": "42500",
+      "type": "Post Office",
+      "lat": 9.43126,
+      "lon": 80.40804,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Puliyam Pokkanai",
+      "code": "42509",
+      "type": "Sub Post Office",
+      "lat": 9.446049,
+      "lon": 80.529822,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Puliyampokkanai (GN_DIVISION)"
+    },
+    {
+      "name": "Punakari",
+      "code": "42600",
+      "type": "Post Office",
+      "lat": 9.504983,
+      "lon": 80.21182,
+      "precision": "EXACT_POI",
+      "tier": "T1_OSM_PO_V2",
+      "detail": "Post Office Poonakary"
+    },
+    {
+      "name": "Punakari-Nallur",
+      "code": "42606",
+      "type": "Sub Post Office",
+      "lat": 9.505324,
+      "lon": 80.212792,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3C_QUALIFIER_STRIP",
+      "detail": "Pooneryn (TOWN)"
+    },
+    {
+      "name": "Ramanathapuram",
+      "code": "42408",
+      "type": "Sub Post Office",
+      "lat": 9.36943,
+      "lon": 80.491899,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Ramanathapuram (GN_DIVISION)"
+    },
+    {
+      "name": "Sivanagar",
+      "code": "42503",
+      "type": "Sub Post Office",
+      "lat": 9.394032,
+      "lon": 80.337734,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Sivanagar (GN_DIVISION)"
+    },
+    {
+      "name": "Sivapurama",
+      "code": "42618",
+      "type": "Sub Post Office",
+      "lat": 9.439974,
+      "lon": 80.412345,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T4_FUZZY_DISTRICT",
+      "detail": "Sivapuram (d=1)"
+    },
+    {
+      "name": "Skandapuram",
+      "code": "42638",
+      "type": "Sub Post Office",
+      "lat": 9.344368,
+      "lon": 80.285434,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Skandapuram (GN_DIVISION)"
+    },
+    {
+      "name": "Soranpattu",
+      "code": "42555",
+      "type": "Sub Post Office",
+      "lat": 9.5806,
+      "lon": 80.366,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Soranpattu (GN_DIVISION)"
+    },
+    {
+      "name": "Thadduvankoddy",
+      "code": "",
+      "type": "Sub Post Office",
+      "lat": 9.490778,
+      "lon": 80.425799,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Thadduvankoddy (VILLAGE)"
+    },
+    {
+      "name": "Thalaiyady",
+      "code": "42563",
+      "type": "Post Office",
+      "lat": 9.571265,
+      "lon": 80.356872,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3D_COMPOUND_DISTRICT",
+      "detail": "Sinnathalaiyadi (VILLAGE)"
+    },
+    {
+      "name": "Tharampuram",
+      "code": "42512",
+      "type": "Sub Post Office",
+      "lat": 9.407019,
+      "lon": 80.523989,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T4_FUZZY_DISTRICT",
+      "detail": "Tharmapuram (d=1)"
+    },
+    {
+      "name": "Thirunagar",
+      "code": "42411",
+      "type": "Sub Post Office",
+      "lat": 9.415366,
+      "lon": 80.393907,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Thirunagar (VILLAGE)"
+    },
+    {
+      "name": "Thiruvaiyaru",
+      "code": "42403",
+      "type": "Sub Post Office",
+      "lat": 9.385185,
+      "lon": 80.419371,
+      "precision": "EXACT_POI",
+      "tier": "T1_OSM_PO_V2",
+      "detail": "Thiruvaiaru Sub Post Office"
+    },
+    {
+      "name": "Uruthirapuram",
+      "code": "42502",
+      "type": "Sub Post Office",
+      "lat": 9.393132,
+      "lon": 80.353732,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Uruthirapuram (TOWN)"
+    },
+    {
+      "name": "Vaddakachchai",
+      "code": "42405",
+      "type": "Sub Post Office",
+      "lat": 9.369469,
+      "lon": 80.457555,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T4_FUZZY_DISTRICT",
+      "detail": "Vaddakachchi (d=1)"
+    },
+    {
+      "name": "Vannerikulam",
+      "code": "42635",
+      "type": "Sub Post Office",
+      "lat": 9.324243,
+      "lon": 80.231197,
+      "precision": "EXACT_POI",
+      "tier": "T1_OSM_PO_V2",
+      "detail": "Vannerikkulam Post Office"
+    },
+    {
+      "name": "Veravil",
+      "code": "42620",
+      "type": "Sub Post Office",
+      "lat": 9.349395,
+      "lon": 80.07928,
+      "precision": "EXACT_POI",
+      "tier": "T0_EXISTING_OSM",
+      "detail": "Verified existing OSM pin"
+    },
+    {
+      "name": "Vinayagapuram",
+      "code": "42625",
+      "type": "Sub Post Office",
+      "lat": 9.569227,
+      "lon": 80.407542,
+      "precision": "VILLAGE_CENTROID",
+      "tier": "T3A_PLACE_STRICT",
+      "detail": "Vinayagapuram (VILLAGE)"
+    }
+  ]
+}

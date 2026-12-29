@@ -1,6 +1,8 @@
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { queryLocalOffices } from "@/lib/local-sqlite";
+import { searchPlaces } from "@/lib/places-db";
 import { clampPagination, escapeSqlLike } from "@/lib/security";
+import type { PlaceFallbackPayload } from "@/components/directory/types";
 import { formatSriLankaPhone, normalizePostalCode } from "@/lib/site";
 import {
     buildSearchableOfficeMeta,
@@ -39,6 +41,9 @@ const OFFICE_SELECT = {
     slug: true,
     name: true,
     postalCode: true,
+    latitude: true,
+    longitude: true,
+    coordPrecision: true,
     operatingHours: true,
     services: true,
     rmsc: true,
@@ -100,6 +105,68 @@ function normalizeOfficePayload<T extends OfficePayload>(office: T): T {
     };
 }
 
+async function resolvePlaceFallbackIfNeeded(
+    query: string,
+    mode: string,
+    cursor: number,
+    officesCount: number,
+    topScore: number | null,
+    division?: string
+): Promise<PlaceFallbackPayload | null> {
+    if (!query || mode !== "name" || cursor !== 0) return null;
+    if (/^\d+$/.test(query.trim())) return null;
+    // Trigger automatic village/area nearest-office fallback when 0 offices matched
+    // OR only weak fuzzy/contains matches (< 650) matched (e.g. "Karachchi" fuzzy-matching "Karaitivu").
+    if (officesCount > 0 && topScore !== null && topScore >= 650) return null;
+
+    try {
+        const res = await searchPlaces(query, {
+            district: division ? division.replace(/\s*\([^)]*\)/g, "").trim() : null,
+            limit: 8,
+        });
+        if (!res.matchedPlace) return null;
+        const p = res.matchedPlace;
+        return {
+            place: {
+                slug: p.slug,
+                name: p.name,
+                nameSi: p.nameSi ?? null,
+                nameTa: p.nameTa ?? null,
+                placeType: p.placeType,
+                gnCode: p.gnCode ?? null,
+                dsDivision: p.dsDivision,
+                district: p.district,
+                province: p.province,
+                latitude: p.latitude,
+                longitude: p.longitude,
+                coordPrecision: p.coordPrecision,
+                indexable: Boolean(p.indexable),
+                nearestOffices: p.nearestOffices ?? [],
+            },
+            alternates: res.alternates.map((a) => {
+                const top = a.nearestOffices?.[0];
+                const delivery =
+                    a.nearestOffices?.find((o) => o.roles.includes("nearest_delivery")) ?? top;
+                return {
+                    slug: a.slug,
+                    name: a.name,
+                    nameSi: a.nameSi ?? null,
+                    nameTa: a.nameTa ?? null,
+                    placeType: a.placeType,
+                    dsDivision: a.dsDivision,
+                    district: a.district,
+                    province: a.province,
+                    nearestPostalCode: delivery?.postalCode || top?.postalCode || undefined,
+                    nearestOfficeName: top?.name || undefined,
+                    nearestDistanceKm: top?.distanceKm,
+                };
+            }),
+        };
+    } catch {
+        return null;
+    }
+}
+
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const query = (searchParams.get("q") || "").slice(0, 100);
@@ -122,20 +189,29 @@ export async function GET(request: NextRequest) {
     );
 
     if (!hasDatabaseUrl) {
+        const localRes = queryLocalOffices({
+            q: query,
+            letter,
+            mode,
+            service,
+            division,
+            officeType,
+            is24Hour,
+            delivery,
+            rmsc,
+            cursor,
+            limit,
+        });
+        const placeFallback = await resolvePlaceFallbackIfNeeded(
+            query,
+            mode,
+            cursor,
+            localRes.offices.length,
+            localRes.topMatchScore ?? null,
+            division
+        );
         return NextResponse.json(
-            queryLocalOffices({
-                q: query,
-                letter,
-                mode,
-                service,
-                division,
-                officeType,
-                is24Hour,
-                delivery,
-                rmsc,
-                cursor,
-                limit,
-            }),
+            { ...localRes, ...(placeFallback ? { placeFallback } : {}) },
             {
                 status: 200,
                 headers: {
@@ -148,6 +224,7 @@ export async function GET(request: NextRequest) {
     try {
         let offices: OfficePayload[] = [];
         let total = 0;
+        let topOfficeScore: number | null = null;
         let suggestions: SearchSuggestionHint[] | undefined;
 
         const buildPrismaFilterConditions = (): Prisma.PostOfficeWhereInput[] => {
@@ -373,6 +450,7 @@ export async function GET(request: NextRequest) {
                         };
                     });
                     scoredPage.sort(compareRankedOfficeResults);
+                    topOfficeScore = scoredPage[0]?.score ?? null;
                     offices = scoredPage.map((entry) => entry.item);
 
                     if (cursor === 0) {
@@ -468,9 +546,23 @@ export async function GET(request: NextRequest) {
         }
 
         const nextCursor = cursor + limit < total ? cursor + limit : null;
+        const placeFallback = await resolvePlaceFallbackIfNeeded(
+            query,
+            mode,
+            cursor,
+            offices.length,
+            topOfficeScore,
+            division
+        );
 
         return NextResponse.json(
-            { offices, total, nextCursor, ...(suggestions ? { suggestions } : {}) },
+            {
+                offices,
+                total,
+                nextCursor,
+                ...(suggestions ? { suggestions } : {}),
+                ...(placeFallback ? { placeFallback } : {}),
+            },
             {
                 status: 200,
                 headers: {
@@ -479,20 +571,29 @@ export async function GET(request: NextRequest) {
             }
         );
     } catch {
+        const localRes = queryLocalOffices({
+            q: query,
+            letter,
+            mode,
+            service,
+            division,
+            officeType,
+            is24Hour,
+            delivery,
+            rmsc,
+            cursor,
+            limit,
+        });
+        const placeFallback = await resolvePlaceFallbackIfNeeded(
+            query,
+            mode,
+            cursor,
+            localRes.offices.length,
+            localRes.topMatchScore ?? null,
+            division
+        );
         return NextResponse.json(
-            queryLocalOffices({
-                q: query,
-                letter,
-                mode,
-                service,
-                division,
-                officeType,
-                is24Hour,
-                delivery,
-                rmsc,
-                cursor,
-                limit,
-            }),
+            { ...localRes, ...(placeFallback ? { placeFallback } : {}) },
             {
                 status: 200,
                 headers: {

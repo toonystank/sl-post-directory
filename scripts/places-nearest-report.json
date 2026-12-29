@@ -1,0 +1,342 @@
+{
+  "generatedAt": "2026-12-29T13:55:07.314Z",
+  "elapsedMs": 40672,
+  "totalPlacesEnriched": 66533,
+  "officePoolCount": 4036,
+  "compactJsonRawMB": 10.13,
+  "compactGzipMB": 3.2,
+  "distanceKmStats": {
+    "medianP50": 1.3,
+    "p90": 3.5,
+    "p99": 8.9,
+    "max": 35.4
+  },
+  "spotChecks": {
+    "karachchi-kilinochchi": {
+      "name": "Karachchi",
+      "nameSi": "කරච්චි",
+      "nameTa": "கரைச்சி",
+      "type": "DS_DIVISION",
+      "dsDivision": "Karachchi",
+      "district": "Kilinochchi",
+      "nearestOffices": [
+        {
+          "name": "Uruthirapuram",
+          "postalCode": "42502",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 3.1,
+          "roles": [
+            "nearest",
+            "nearest_delivery"
+          ]
+        },
+        {
+          "name": "Kilinochchi",
+          "postalCode": "42400",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 3.9,
+          "roles": [
+            "nearest_main"
+          ]
+        },
+        {
+          "name": "Karadipokku",
+          "postalCode": "42413",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 4.4,
+          "roles": []
+        },
+        {
+          "name": "Thiruvaiyaru",
+          "postalCode": "42403",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 4.8,
+          "roles": []
+        },
+        {
+          "name": "Sivanagar",
+          "postalCode": "42503",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 4.7,
+          "roles": []
+        }
+      ]
+    },
+    "thunukkai-mullaitivu": {
+      "name": "Thunukkai",
+      "nameSi": "තුනුක්කායි",
+      "nameTa": "துணுக்காய்",
+      "type": "DS_DIVISION",
+      "dsDivision": "Thunukkai",
+      "district": "Mullaitivu",
+      "nearestOffices": [
+        {
+          "name": "Thunukkai",
+          "postalCode": "42320",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 0,
+          "roles": [
+            "nearest",
+            "nearest_delivery"
+          ]
+        },
+        {
+          "name": "Yogapuram",
+          "postalCode": "42315",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 3.3,
+          "roles": []
+        },
+        {
+          "name": "Vavunikkulam",
+          "postalCode": "42305",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 8.5,
+          "roles": []
+        },
+        {
+          "name": "Naddankandal",
+          "postalCode": "42308",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 10,
+          "roles": []
+        },
+        {
+          "name": "Mankulam",
+          "postalCode": "42300",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 19.5,
+          "roles": [
+            "nearest_main"
+          ]
+        }
+      ]
+    },
+    "bambarakanda-badulla": {
+      "name": "Bambarakanda",
+      "nameSi": null,
+      "nameTa": null,
+      "type": "VILLAGE",
+      "dsDivision": "Haldummulla",
+      "district": "Badulla",
+      "nearestOffices": [
+        {
+          "name": "Wellawaya",
+          "postalCode": "91200",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 6,
+          "roles": [
+            "nearest",
+            "nearest_delivery",
+            "nearest_main"
+          ]
+        },
+        {
+          "name": "Uva-Mawelagama",
+          "postalCode": "90192",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 6,
+          "roles": []
+        },
+        {
+          "name": "Koslanda",
+          "postalCode": "90190",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 6.4,
+          "roles": []
+        },
+        {
+          "name": "Ethiliwewa",
+          "postalCode": "91250",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 7.8,
+          "roles": []
+        },
+        {
+          "name": "Poonagala",
+          "postalCode": "",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 9.6,
+          "roles": []
+        }
+      ]
+    },
+    "pahala-bomiriya-a-colombo": {
+      "name": "Pahala Bomiriya A",
+      "nameSi": "පහළ බෝමිරිය",
+      "nameTa": "பஹள ‍‍போமிரிய",
+      "type": "GN_DIVISION",
+      "dsDivision": "Kaduwela",
+      "district": "Colombo",
+      "nearestOffices": [
+        {
+          "name": "Biyagama",
+          "postalCode": "11650",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 1.2,
+          "roles": [
+            "nearest",
+            "nearest_delivery",
+            "nearest_main"
+          ]
+        },
+        {
+          "name": "Bomiriya",
+          "postalCode": "10643",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 1.2,
+          "roles": []
+        },
+        {
+          "name": "Malwana",
+          "postalCode": "11670",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 1.8,
+          "roles": []
+        },
+        {
+          "name": "Biyagama IPZ",
+          "postalCode": "11672",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 1.9,
+          "roles": []
+        },
+        {
+          "name": "Kaduwela",
+          "postalCode": "10640",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 2,
+          "roles": []
+        }
+      ]
+    },
+    "medagama-monaragala": {
+      "name": "Medagama",
+      "nameSi": "මැදගම",
+      "nameTa": "மெதகமை",
+      "type": "DS_DIVISION",
+      "dsDivision": "Medagama",
+      "district": "Monaragala",
+      "nearestOffices": [
+        {
+          "name": "Medagama",
+          "postalCode": "91550",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 0,
+          "roles": [
+            "nearest",
+            "nearest_delivery",
+            "nearest_main"
+          ]
+        },
+        {
+          "name": "Monarawana",
+          "postalCode": "",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 2.9,
+          "roles": []
+        },
+        {
+          "name": "Dahamgama",
+          "postalCode": "",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 5.6,
+          "roles": []
+        },
+        {
+          "name": "Nannapurawa",
+          "postalCode": "91519",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 6.1,
+          "roles": []
+        },
+        {
+          "name": "Pallekiruwa",
+          "postalCode": "90534",
+          "type": "Sub Post Office",
+          "delivery": "Yes",
+          "distanceKm": 6.2,
+          "roles": []
+        }
+      ]
+    },
+    "udugampola-gampaha": {
+      "name": "Udugampola",
+      "nameSi": null,
+      "nameTa": null,
+      "type": "TOWN",
+      "dsDivision": "Minuwangoda",
+      "district": "Gampaha",
+      "nearestOffices": [
+        {
+          "name": "Udugampola",
+          "postalCode": "11030",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 1.1,
+          "roles": [
+            "nearest",
+            "nearest_delivery",
+            "nearest_main"
+          ]
+        },
+        {
+          "name": "Watumulla (WP)",
+          "postalCode": "",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 1.9,
+          "roles": []
+        },
+        {
+          "name": "Hendimahara",
+          "postalCode": "",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 2.3,
+          "roles": []
+        },
+        {
+          "name": "Doranegoda",
+          "postalCode": "",
+          "type": "Sub Post Office",
+          "delivery": "No",
+          "distanceKm": 2.5,
+          "roles": []
+        },
+        {
+          "name": "Korase",
+          "postalCode": "",
+          "type": "Post Office",
+          "delivery": "Yes",
+          "distanceKm": 3.1,
+          "roles": []
+        }
+      ]
+    }
+  }
+}

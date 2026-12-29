@@ -22,6 +22,7 @@ interface DirectoryGridProps {
     searchMode: SearchMode;
     activeService: string | null;
     extraFilters?: DirectoryExtraFilters;
+    originCoords?: { lat: number; lon: number } | null;
     fetchOffices: (
         q: string,
         letter: string | null,
@@ -46,6 +47,7 @@ export default function DirectoryGrid({
     searchMode,
     activeService,
     extraFilters,
+    originCoords,
     fetchOffices,
 }: DirectoryGridProps) {
     const t = useTranslations("Search");
@@ -92,7 +94,7 @@ export default function DirectoryGrid({
         <>
             <ul className="space-y-2.5">
                 {offices.map((po, index) => (
-                    <PostOfficeCard key={po.id} office={po} index={index} />
+                    <PostOfficeCard key={po.id} office={po} index={index} originCoords={originCoords} />
                 ))}
             </ul>
 

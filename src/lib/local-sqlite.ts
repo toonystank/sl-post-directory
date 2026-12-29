@@ -58,6 +58,7 @@ export interface LocalOfficeRecord {
     rmsc: string | null;
     latitude: number | null;
     longitude: number | null;
+    coordPrecision: string | null;
     createdAt: Date;
     updatedAt: Date;
     controllingOfficeId: string | null;
@@ -78,6 +79,7 @@ interface EnrichedCompactRecord {
     rmsc?: string | null;
     latitude?: number | null;
     longitude?: number | null;
+    coordPrecision?: string | null;
     controllingOfficeId?: string | null;
     fields: { name: string; value: string; type?: string }[];
 }
@@ -242,6 +244,7 @@ function loadOfficesFromEnrichedJson(enrichedPath: string): LocalOfficeRecord[] 
         rmsc: item.rmsc ?? null,
         latitude: typeof item.latitude === "number" ? item.latitude : null,
         longitude: typeof item.longitude === "number" ? item.longitude : null,
+        coordPrecision: item.coordPrecision ?? null,
         createdAt: now,
         updatedAt: now,
         controllingOfficeId: item.controllingOfficeId ?? null,
@@ -456,6 +459,7 @@ function loadOfficesFromBundledJson(): LocalOfficeRecord[] {
             rmsc: null,
             latitude: null,
             longitude: null,
+            coordPrecision: null,
             createdAt: now,
             updatedAt: now,
             controllingOfficeId: null,
@@ -525,6 +529,7 @@ export function loadLocalOffices(): LocalOfficeRecord[] {
                 rmsc: null,
                 latitude: null,
                 longitude: null,
+                coordPrecision: null,
                 createdAt: Number.isFinite(createdMs) && createdMs > 0 ? new Date(createdMs) : new Date(),
                 updatedAt: Number.isFinite(updatedMs) && updatedMs > 0 ? new Date(updatedMs) : new Date(),
                 controllingOfficeId: null,
@@ -579,6 +584,8 @@ export function queryLocalOffices(params: {
     offices: LocalOfficeRecord[];
     total: number;
     nextCursor: number | null;
+    topMatchScore?: number | null;
+    topMatchKind?: string | null;
     suggestions?: SearchSuggestionHint[];
 } {
     loadLocalOffices();
@@ -636,6 +643,8 @@ export function queryLocalOffices(params: {
     const cursor = Math.max(0, params.cursor ?? 0);
     const limit = Math.min(Math.max(params.limit ?? 12, 1), 100);
     const q = params.q?.trim() || "";
+    let topMatchScore: number | null = null;
+    let topMatchKind: string | null = null;
     let suggestions: SearchSuggestionHint[] | undefined;
 
     if (q) {
@@ -657,6 +666,8 @@ export function queryLocalOffices(params: {
         }
 
         scored.sort(compareRankedOfficeResults);
+        topMatchScore = scored[0]?.score ?? null;
+        topMatchKind = scored[0]?.matchKind ?? null;
         filtered = scored.map((s) => s.item);
 
         if (mode === "name" && cursor === 0) {
@@ -671,7 +682,13 @@ export function queryLocalOffices(params: {
     const offices = filtered.slice(cursor, cursor + limit).map((item) => item.record);
     const nextCursor = cursor + limit < total ? cursor + limit : null;
 
-    return { offices, total, nextCursor, ...(suggestions ? { suggestions } : {}) };
+    return {
+        offices,
+        total,
+        nextCursor,
+        ...(q ? { topMatchScore, topMatchKind } : {}),
+        ...(suggestions ? { suggestions } : {}),
+    };
 }
 
 export function autocompleteLocalOffices(q: string, mode = "name"): string[] {

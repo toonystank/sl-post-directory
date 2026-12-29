@@ -4,7 +4,7 @@ import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { m } from "motion/react";
 import { Link, useRouter } from "@/navigation";
-import { AlertTriangle, Banknote, ChevronRight, FolderOpen, Mail, Newspaper, Package, Plane, Route } from "lucide-react";
+import { AlertTriangle, Banknote, ChevronRight, FolderOpen, LocateFixed, Mail, Newspaper, Package, Plane, Route } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HeroBackgroundFlyby, HeroPostalCluster, useHeroIdleScene } from "./HeroPostalScene";
 import SearchBar from "./SearchBar";
@@ -65,6 +65,7 @@ export function ModeToggle({ searchMode, onModeChange, className }: { searchMode
 
 export default function HomeHero({ search, searchMode: controlledMode, total = 4036, activeQuery, searchRef, featuredAlert = null }: HomeHeroProps) {
     const t = useTranslations("Home");
+    const tPlace = useTranslations("PlaceSearch");
     const locale = useLocale();
     const isIndic = locale === "si" || locale === "ta";
     const router = useRouter();
@@ -212,15 +213,26 @@ export default function HomeHero({ search, searchMode: controlledMode, total = 4
                             )}
                         </div>
 
-                        <p className="hidden md:block mt-3 font-mono text-xs text-muted-foreground">
-                            {total > 0 && !effectiveQuery
-                                ? locale === "si"
-                                    ? `තැපැල් කාර්යාල ${formattedCount} · පළාත් 9 · EN / සිං / த`
-                                    : locale === "ta"
-                                        ? `${formattedCount} அஞ்சல் நிலையங்கள் · 9 மாகாணங்கள் · EN / සිං / த`
-                                        : `${formattedCount} offices · 9 provinces · EN / සිං / த`
-                                : "EN / සිං / த"}
-                        </p>
+                        <div className="mt-2.5 md:mt-3 flex flex-wrap items-center gap-2">
+                            <Link
+                                href="/browse?nearMe=1"
+                                onClick={() => triggerHaptic("light")}
+                                data-testid="home-near-me-pill"
+                                className="tap inline-flex items-center gap-1.5 rounded-full border border-foreground/45 bg-card/90 px-2.5 py-1 text-[11px] sm:text-xs font-bold text-foreground hover:border-foreground hover:bg-secondary/35 transition-colors"
+                            >
+                                <LocateFixed className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                                <span>{tPlace("nearMe")}</span>
+                            </Link>
+                            <p className="hidden md:block font-mono text-xs text-muted-foreground">
+                                {total > 0 && !effectiveQuery
+                                    ? locale === "si"
+                                        ? `තැපැල් කාර්යාල ${formattedCount} · සියලුම ගම් · EN / සිං / த`
+                                        : locale === "ta"
+                                            ? `${formattedCount} அஞ்சல் நிலையங்கள் · அனைத்து கிராமங்கள் · EN / සිං / த`
+                                            : `${formattedCount} offices · 66,500+ villages · EN / සිං / த`
+                                    : "EN / සිං / த"}
+                            </p>
+                        </div>
                     </div>
 
                     {/* Desktop illustration */}

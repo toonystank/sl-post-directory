@@ -31,6 +31,14 @@ export async function GET(request: NextRequest) {
         let rows = loadLocalOffices();
         if (filter === "missing_gps") {
             rows = rows.filter((o) => o.latitude == null || o.longitude == null);
+        } else if (filter === "approx_gps") {
+            rows = rows.filter(
+                (o) =>
+                    o.latitude == null ||
+                    o.longitude == null ||
+                    o.coordPrecision === "APPROX_CONTROLLING" ||
+                    o.coordPrecision === "MISSING"
+            );
         } else if (filter === "missing_hours") {
             rows = rows.filter((o) => !o.fields.some((f) => f.name === "Working Hours" && f.value.trim()));
         } else if (filter === "has_services") {
@@ -58,6 +66,7 @@ export async function GET(request: NextRequest) {
             rmsc: o.rmsc,
             latitude: o.latitude,
             longitude: o.longitude,
+            coordPrecision: o.coordPrecision ?? null,
             updatedAt: o.updatedAt,
             _count: { fields: o.fields.length },
         }));
@@ -78,6 +87,14 @@ export async function GET(request: NextRequest) {
 
         if (filter === "missing_gps") {
             andConditions.push({ OR: [{ latitude: null }, { longitude: null }] });
+        } else if (filter === "approx_gps") {
+            andConditions.push({
+                OR: [
+                    { latitude: null },
+                    { longitude: null },
+                    { coordPrecision: { in: ["APPROX_CONTROLLING", "MISSING"] } },
+                ],
+            });
         } else if (filter === "missing_hours") {
             andConditions.push({ OR: [{ operatingHours: null }, { operatingHours: "" }] });
         } else if (filter === "has_services") {
@@ -113,6 +130,7 @@ export async function GET(request: NextRequest) {
                     rmsc: true,
                     latitude: true,
                     longitude: true,
+                    coordPrecision: true,
                     updatedAt: true,
                     _count: { select: { fields: true } },
                 },

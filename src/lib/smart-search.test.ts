@@ -135,7 +135,16 @@ test("parseSmartSearchIntent detects COD and domestic weight+service queries, an
     assert.equal(parseSmartSearchIntent("Kandy GPO", "en"), null);
     assert.equal(parseSmartSearchIntent("Slave Island", "en"), null);
     assert.equal(parseSmartSearchIntent("Chinabay", "en"), null);
+    assert.equal(parseSmartSearchIntent("China Bay", "en"), null);
+    assert.equal(parseSmartSearchIntent("New Zealand Farm", "en"), null);
     assert.equal(parseSmartSearchIntent("Velamboda", "en"), null);
+
+    // Bare "Karachchi" / "Karachi" must NOT hijack to Pakistan rates so Sri Lanka's Karachchi resolves!
+    // Paired with weight or shipping keyword ("karachi 2kg") MUST still resolve to Pakistan rates.
+    assert.equal(parseSmartSearchIntent("Karachchi", "en"), null);
+    assert.equal(parseSmartSearchIntent("Karachi", "en"), null);
+    const karachiIntl = parseSmartSearchIntent("karachi 2kg", "en");
+    assert.ok(karachiIntl && karachiIntl.kind === "international" && karachiIntl.countryCode === "PK");
 
     // Smart tool keywords ("rates", "postage", "ems", "track", "holidays", "news") resolve to tool intents
     const ratesIntent = parseSmartSearchIntent("postage rates", "en");
