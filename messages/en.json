@@ -654,6 +654,18 @@
     "type_VILLAGE": "Village",
     "type_HAMLET": "Hamlet",
     "type_ESTATE": "Estate",
-    "browseAllInDistrict": "All {district} Post Offices"
+    "browseAllInDistrict": "All {district} Post Offices",
+    "noLocalPoPill": "No local PO",
+    "tapToCopy": "Tap to copy",
+    "usePostcode": "Use Postcode",
+    "viaCode": "via {code}",
+    "counterOnly": "Counter only",
+    "viewAllNearby": "View all {count} nearby",
+    "recommendedForPlace": "#1 Recommended for {place}",
+    "rankedNearestHint": "ranked below by nearest distance & delivery coverage",
+    "sharePage": "Share page",
+    "linkCopied": "Link copied",
+    "mainPoShort": "Main PO",
+    "deliveryBadge": "Delivery"
   }
 }

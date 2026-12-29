@@ -334,6 +334,7 @@ export default async function PlaceDetailPage({
                                 office={po}
                                 index={idx}
                                 originCoords={{ lat: place.latitude, lon: place.longitude }}
+                                recommendedPlaceName={localizedName}
                             />
                         ))}
                     </ul>

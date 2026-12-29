@@ -31,6 +31,8 @@ interface PostOfficeCardProps {
     office: PostOffice;
     index: number;
     originCoords?: { lat: number; lon: number } | null;
+    /** When set (Village Nearest mode), elevates card #0 as the primary recommended spotlight */
+    recommendedPlaceName?: string | null;
 }
 
 /**
@@ -38,7 +40,12 @@ interface PostOfficeCardProps {
  * live status, delivery badge, Controlling Office link, RMSC hub, optional proximity
  * distance/role badges, and 1-tap Call/Directions/Route actions.
  */
-const PostOfficeCard = React.memo(function PostOfficeCard({ office, originCoords }: PostOfficeCardProps) {
+const PostOfficeCard = React.memo(function PostOfficeCard({
+    office,
+    index,
+    originCoords,
+    recommendedPlaceName,
+}: PostOfficeCardProps) {
     const [isExpanded, setIsExpanded] = useState(false);
     const [copied, setCopied] = useState(false);
     const locale = useLocale();
@@ -93,6 +100,7 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office, originCoords
 
     const hasDistance = typeof office.distanceKm === "number" && Number.isFinite(office.distanceKm);
     const roles = office.nearestRoles ?? [];
+    const isRecommendedSpotlight = hasDistance && index === 0 && Boolean(recommendedPlaceName);
     const directionsHref =
         hasDistance && typeof office.latitude === "number" && typeof office.longitude === "number"
             ? buildGoogleMapsDirectionsUrl(
@@ -104,28 +112,65 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office, originCoords
             : null;
 
     return (
-        <li className="cv-auto rounded-2xl border border-border bg-card shadow-[var(--shadow-elev-1)] md:rounded-xl md:border-2 md:border-foreground md:shadow-[0_2px_0_0_hsl(var(--foreground))] transition-transform duration-150 hover:-translate-y-0.5 hover:border-primary/80 overflow-hidden">
-            {/* Proximity Role & Distance Header Strip (shown for Village Nearest & GPS Near Me) */}
+        <li
+            className={cn(
+                "cv-auto rounded-2xl bg-card transition-transform duration-150 hover:-translate-y-0.5 hover:border-primary/80 overflow-hidden md:rounded-xl",
+                isRecommendedSpotlight
+                    ? "border-2 border-foreground shadow-[0_3px_0_0_hsl(var(--foreground))]"
+                    : "border border-border shadow-[var(--shadow-elev-1)] md:border-2 md:border-foreground md:shadow-[0_2px_0_0_hsl(var(--foreground))]"
+            )}
+        >
+            {/* Proximity Role & Distance Header Strip (Unified Stamp Spotlight for #1 Village Match) */}
             {hasDistance && (
-                <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border/80 bg-secondary/15 px-3 py-1.5 sm:px-4">
+                <div
+                    className={cn(
+                        "flex flex-wrap items-center justify-between gap-1.5 border-b px-3 py-1.5 sm:px-4",
+                        isRecommendedSpotlight
+                            ? "border-border bg-secondary/25 py-2"
+                            : "border-border/80 bg-muted/35"
+                    )}
+                >
                     <div className="flex flex-wrap items-center gap-1.5">
-                        {roles.includes("nearest") && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/70 bg-primary px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase text-primary-foreground">
-                                {tPlace("badgeNearest")}
-                            </span>
-                        )}
-                        {roles.includes("nearest_delivery") && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-700/50 bg-emerald-600/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-emerald-900 dark:text-emerald-200">
-                                {tPlace("badgeNearestDelivery")}
-                            </span>
-                        )}
-                        {roles.includes("nearest_main") && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/45 bg-card px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
-                                {tPlace("badgeNearestMain")}
-                            </span>
+                        {isRecommendedSpotlight ? (
+                            <>
+                                <span className="inline-flex items-center rounded bg-primary px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase tracking-wide text-primary-foreground">
+                                    {tPlace("recommendedForPlace", { place: recommendedPlaceName! })}
+                                </span>
+                                {isDeliveryYes && (
+                                    <span className="inline-flex items-center rounded bg-emerald-600/15 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800 dark:text-emerald-300">
+                                        {tPlace("deliveryBadge")}
+                                    </span>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <span className="font-mono text-[11px] font-bold text-muted-foreground">
+                                    #{index + 1}
+                                </span>
+                                {roles.includes("nearest") && (
+                                    <span className="inline-flex items-center rounded bg-primary px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase text-primary-foreground">
+                                        {tPlace("badgeNearest")}
+                                    </span>
+                                )}
+                                {roles.includes("nearest_delivery") && (
+                                    <span className="inline-flex items-center rounded bg-emerald-600/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                                        {tPlace("badgeNearestDelivery")}
+                                    </span>
+                                )}
+                                {roles.includes("nearest_main") && (
+                                    <span className="inline-flex items-center rounded bg-secondary/35 px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
+                                        {tPlace("badgeNearestMain")}
+                                    </span>
+                                )}
+                            </>
                         )}
                     </div>
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-extrabold text-foreground tabular-nums">
+                    <span
+                        className={cn(
+                            "inline-flex items-center gap-1 font-mono text-[11px] font-extrabold tabular-nums",
+                            isRecommendedSpotlight ? "text-primary" : "text-foreground"
+                        )}
+                    >
                         <MapPin className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
                         <span>{tPlace("away", { distance: formatDistanceLabel(office.distanceKm!, locale) })}</span>
                     </span>
@@ -173,30 +218,51 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office, originCoords
                         </div>
                     </Link>
 
-                    {/* Copyable Postcode Badge */}
-                    {hasCode && (
-                        <div className="shrink-0">
+                    {/* Copyable Postcode Badge (elevated gold stamp on #1 Village Spotlight; clean `via` fallback for uncoded SPOs) */}
+                    {hasCode ? (
+                        <div className="shrink-0 flex flex-col items-end gap-0.5">
+                            {isRecommendedSpotlight && (
+                                <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                                    {tPlace("usePostcode")}
+                                </span>
+                            )}
                             <button
                                 type="button"
                                 onClick={handleCopyCode}
                                 aria-label={`${tActions("copy")} ${normalizedCode}`}
                                 title={copied ? tActions("copied") : `${tActions("copy")}: ${normalizedCode}`}
                                 className={cn(
-                                    "tap inline-flex h-8 sm:h-10 items-center gap-1.5 rounded-md border-[1.5px] border-dashed px-2 sm:px-2.5 font-mono text-xs sm:text-sm font-bold tracking-wide transition-colors",
-                                    copied
-                                        ? "border-secondary bg-secondary/20 text-foreground"
-                                        : "border-foreground/60 bg-background/70 text-foreground hover:bg-secondary/35"
+                                    "tap inline-flex h-8 sm:h-10 items-center gap-1.5 rounded-md px-2 sm:px-2.5 font-mono text-xs sm:text-sm font-black tracking-wide transition-colors",
+                                    isRecommendedSpotlight
+                                        ? copied
+                                            ? "border-2 border-emerald-700 bg-emerald-600/15 text-emerald-900 dark:text-emerald-200"
+                                            : "border-2 border-foreground bg-secondary text-secondary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95"
+                                        : copied
+                                          ? "border-[1.5px] border-dashed border-secondary bg-secondary/20 text-foreground"
+                                          : "border-[1.5px] border-dashed border-foreground/60 bg-background/70 text-foreground hover:bg-secondary/35"
                                 )}
                             >
                                 <span>{normalizedCode}</span>
                                 {copied ? (
-                                    <Check className="h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden="true" />
+                                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                 ) : (
-                                    <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                    <Copy
+                                        className={cn(
+                                            "h-3.5 w-3.5 shrink-0",
+                                            isRecommendedSpotlight ? "text-secondary-foreground/80" : "text-muted-foreground"
+                                        )}
+                                        aria-hidden="true"
+                                    />
                                 )}
                             </button>
                         </div>
-                    )}
+                    ) : hasDistance && ctrlCode ? (
+                        <div className="shrink-0">
+                            <span className="inline-flex h-8 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-bold text-muted-foreground">
+                                {tPlace("viaCode", { code: ctrlCode })}
+                            </span>
+                        </div>
+                    ) : null}
                 </div>
 
                 {/* Controlling Office & RMSC Routing Strip (stacks cleanly on mobile so long TPO hubs never squeeze Controlling Office) */}
@@ -304,9 +370,21 @@ const PostOfficeCard = React.memo(function PostOfficeCard({ office, originCoords
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={`${tPlace("directions")} ${office.name}`}
-                        className="tap flex h-9 sm:h-10 items-center justify-center gap-1.5 px-2 text-foreground hover:bg-secondary/35 transition-colors"
+                        className={cn(
+                            "tap flex h-9 sm:h-10 items-center justify-center gap-1.5 px-2 transition-colors",
+                            isRecommendedSpotlight
+                                ? "bg-primary text-primary-foreground font-extrabold hover:opacity-95"
+                                : "text-foreground hover:bg-secondary/35"
+                        )}
                     >
-                        <Navigation className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2.2} aria-hidden="true" />
+                        <Navigation
+                            className={cn(
+                                "h-3.5 w-3.5 shrink-0",
+                                isRecommendedSpotlight ? "text-primary-foreground" : "text-primary"
+                            )}
+                            strokeWidth={2.2}
+                            aria-hidden="true"
+                        />
                         <span className="truncate">{tPlace("directions")}</span>
                     </a>
                 )}

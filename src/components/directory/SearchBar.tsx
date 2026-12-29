@@ -18,6 +18,8 @@ import {
     Route,
     AlertTriangle,
     Navigation,
+    Copy,
+    Check,
 } from "lucide-react";
 import { m, AnimatePresence } from "motion/react";
 import { Link, useRouter } from "@/navigation";
@@ -50,7 +52,7 @@ import {
     addSearchHistory,
     removeSearchHistoryItem,
 } from "@/lib/search-history";
-import { formatDistanceLabel } from "@/lib/geo-nearest";
+import { buildGoogleMapsDirectionsUrl, formatDistanceLabel } from "@/lib/geo-nearest";
 import { HAS_INDIC_SCRIPT_REGEX } from "@/lib/place-aliases";
 import type { PlaceFallbackPayload, PlaceSummary, SearchMode } from "./types";
 
@@ -111,6 +113,7 @@ export default function SearchBar({
     const [weightOverrideGrams, setWeightOverrideGrams] = useState<number | null>(null);
     const [searchHistory, setSearchHistory] = useState<string[]>([]);
     const [indexVersion, setIndexVersion] = useState(0);
+    const [copiedPlaceCode, setCopiedPlaceCode] = useState<string | null>(null);
 
     const suggestionCache = useRef<Record<string, RichAutocompleteSuggestion[]>>({});
     const placeSearchCache = useRef<
@@ -853,7 +856,16 @@ export default function SearchBar({
 
     const villagePreviewCard: React.ReactNode = activeHomePlacePreview ? (() => {
         const place = activeHomePlacePreview.place;
-        const top3 = place.nearestOffices.slice(0, 3);
+        const alternates = activeHomePlacePreview.alternates ?? [];
+        const top = place.nearestOffices[0];
+        const runnersUp = place.nearestOffices.slice(1, 3);
+        const totalNearby = place.nearestOffices.length;
+        const localizedPlaceName =
+            locale === "si" && place.nameSi
+                ? place.nameSi
+                : locale === "ta" && place.nameTa
+                  ? place.nameTa
+                  : place.name;
         const typeKey = `type_${place.placeType}` as
             | "type_DS_DIVISION"
             | "type_GN_DIVISION"
@@ -862,84 +874,269 @@ export default function SearchBar({
             | "type_VILLAGE"
             | "type_HAMLET"
             | "type_ESTATE";
+
+        const handleCopyQuickCode = async (code: string, e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!code) return;
+            try {
+                await navigator.clipboard.writeText(code);
+                triggerHaptic("success");
+                setCopiedPlaceCode(code);
+                window.setTimeout(() => {
+                    setCopiedPlaceCode((cur) => (cur === code ? null : cur));
+                }, 1800);
+            } catch {
+                // ignore clipboard failure
+            }
+        };
+
+        const isDeliveryOffice = (delivery?: string) => /^yes|delivery$/i.test(delivery || "");
+        const isMainOffice = (type?: string, roles?: string[]) =>
+            Boolean(roles?.includes("nearest_main")) || /^(?:post office|main post office)$/i.test((type || "").trim());
+
+        const topDirectionsUrl = top
+            ? buildGoogleMapsDirectionsUrl(top.latitude, top.longitude, place.latitude, place.longitude)
+            : null;
+
         return (
             <div
                 data-testid="smart-village-preview"
                 className="bg-card/95"
             >
                 <div className="h-[3px] w-full airmail-stripe" aria-hidden="true" />
-                <div className="px-3 py-2.5 sm:px-3.5 sm:py-3 space-y-2">
+                <div className="px-3 py-2.5 sm:px-3.5 sm:py-3 space-y-2.5">
+                    {/* 2-Line Location Header */}
                     <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[9.5px] font-extrabold uppercase text-secondary-foreground">
-                                    <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase text-secondary-foreground">
+                                    <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
                                     <span>{tPlace(typeKey)}</span>
                                 </span>
                                 <span className="font-heading text-sm sm:text-base font-extrabold text-foreground truncate">
-                                    {place.name}
+                                    {localizedPlaceName}
                                 </span>
                             </div>
-                            <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                            <p className="mt-0.5 text-[11px] font-medium text-muted-foreground leading-snug">
                                 {place.dsDivision !== place.name ? `${place.dsDivision} · ` : ""}
-                                {place.district} · {tPlace("noDirectOffice", { place: place.name })}
+                                {place.district}
+                                {place.gnCode ? ` · GN ${place.gnCode}` : ""}
                             </p>
                         </div>
+                        <span className="shrink-0 rounded-full border border-border bg-muted/70 px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                            {tPlace("noLocalPoPill")}
+                        </span>
                     </div>
 
-                    <div className="space-y-1">
-                        {top3.map((n) => (
+                    {/* Hero #1 Nearest Delivery Spotlight */}
+                    {top && (
+                        <div className="rounded-xl border-[1.5px] border-foreground bg-secondary/20 p-2.5 sm:p-3 shadow-[0_2px_0_0_hsl(var(--foreground))] flex items-center justify-between gap-2.5">
                             <Link
-                                key={n.slug}
-                                href={`/office/${n.slug}`}
+                                href={`/office/${top.slug}`}
                                 onClick={() => {
                                     recordHistory(place.name);
                                     closeForNavigation();
                                 }}
-                                className="tap flex items-center justify-between gap-2 rounded-lg border border-foreground/30 bg-background px-2.5 py-1.5 hover:border-foreground hover:bg-secondary/20 transition-colors"
+                                className="group min-w-0 flex-1 space-y-0.5 focus:outline-none"
                             >
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                        <span className="truncate text-xs sm:text-sm font-extrabold text-foreground">
-                                            {n.name}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="rounded bg-primary px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold uppercase text-primary-foreground">
+                                        {tPlace("badgeNearest")}
+                                    </span>
+                                    {isDeliveryOffice(top.delivery) && (
+                                        <span className="rounded bg-emerald-600/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                                            {tPlace("deliveryBadge")}
                                         </span>
-                                        {n.roles.includes("nearest") && (
-                                            <span className="shrink-0 rounded bg-primary/15 px-1.5 py-px font-mono text-[9px] font-extrabold uppercase text-primary">
-                                                {tPlace("badgeNearest")}
-                                            </span>
-                                        )}
-                                        {n.roles.includes("nearest_delivery") && !n.roles.includes("nearest") && (
-                                            <span className="shrink-0 rounded bg-emerald-600/15 px-1.5 py-px font-mono text-[9px] font-bold text-emerald-800 dark:text-emerald-300">
-                                                {tPlace("badgeNearestDelivery")}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <span className="block font-mono text-[10px] text-muted-foreground">
-                                        {formatDistanceLabel(n.distanceKm, locale)} · {n.type}
+                                    )}
+                                    <span className="font-mono text-[11px] font-extrabold text-foreground tabular-nums">
+                                        {formatDistanceLabel(top.distanceKm, locale)}
                                     </span>
                                 </div>
-                                {n.postalCode && (
-                                    <span className="shrink-0 rounded border border-dashed border-foreground/60 bg-card px-2 py-0.5 font-mono text-xs font-black text-foreground">
-                                        {n.postalCode}
+                                <div className="text-sm sm:text-[15px] font-extrabold text-foreground group-hover:text-primary truncate pt-0.5">
+                                    {top.name}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground truncate">
+                                    {top.type}
+                                    {top.division ? ` · ${top.division}` : ""}
+                                </div>
+                            </Link>
+
+                            <div className="shrink-0 flex flex-col items-end gap-0.5">
+                                {top.postalCode ? (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => void handleCopyQuickCode(top.postalCode, e)}
+                                            aria-label={`Copy ${top.postalCode}`}
+                                            className={cn(
+                                                "tap inline-flex items-center gap-1.5 rounded-md border-[1.5px] border-dashed px-2.5 py-1 font-mono text-xs sm:text-sm font-black tracking-wide transition-colors",
+                                                copiedPlaceCode === top.postalCode
+                                                    ? "border-emerald-700 bg-emerald-600/15 text-emerald-900 dark:text-emerald-200"
+                                                    : "border-foreground bg-card text-foreground hover:bg-secondary/50"
+                                            )}
+                                        >
+                                            <span>{top.postalCode}</span>
+                                            {copiedPlaceCode === top.postalCode ? (
+                                                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                            ) : (
+                                                <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                            )}
+                                        </button>
+                                        <span className="text-[10px] font-semibold text-muted-foreground">
+                                            {copiedPlaceCode === top.postalCode ? "✓" : tPlace("tapToCopy")}
+                                        </span>
+                                    </>
+                                ) : top.controllingOffice?.postalCode ? (
+                                    <span className="inline-flex items-center rounded-md border border-border bg-card px-2 py-1 font-mono text-[11px] font-bold text-muted-foreground">
+                                        {tPlace("viaCode", { code: top.controllingOffice.postalCode })}
+                                    </span>
+                                ) : (
+                                    <span className="text-[11px] font-semibold text-muted-foreground">
+                                        {tPlace("counterOnly")}
                                     </span>
                                 )}
-                            </Link>
-                        ))}
-                    </div>
+                            </div>
+                        </div>
+                    )}
 
-                    <Link
-                        href={`/browse?place=${encodeURIComponent(place.slug)}`}
-                        data-testid="smart-village-open-all"
-                        onClick={() => {
-                            recordHistory(place.name);
-                            closeForNavigation();
-                        }}
-                        className="tap inline-flex w-full items-center justify-center gap-1.5 rounded-md border-2 border-foreground bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95"
-                    >
-                        <Navigation className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>{tPlace("showingNearest")}</span>
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                    </Link>
+                    {/* Compact Runners-Up (#2 & #3 — zero empty right columns!) */}
+                    {runnersUp.length > 0 && (
+                        <div className="divide-y divide-border/80">
+                            {runnersUp.map((n) => {
+                                const deliveryYes = isDeliveryOffice(n.delivery);
+                                const mainPo = isMainOffice(n.type, n.roles);
+                                const ctrlCode = n.controllingOffice?.postalCode;
+                                return (
+                                    <div
+                                        key={n.slug}
+                                        className="flex items-center justify-between gap-2 py-1.5 first:pt-0.5 last:pb-0.5"
+                                    >
+                                        <Link
+                                            href={`/office/${n.slug}`}
+                                            onClick={() => {
+                                                recordHistory(place.name);
+                                                closeForNavigation();
+                                            }}
+                                            className="group min-w-0 flex-1 focus:outline-none"
+                                        >
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="truncate text-xs sm:text-[13px] font-bold text-foreground group-hover:text-primary">
+                                                    {n.name}
+                                                </span>
+                                                {mainPo && (
+                                                    <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[10px] font-bold text-foreground">
+                                                        {tPlace("mainPoShort")}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <span className="block font-mono text-[10.5px] text-muted-foreground">
+                                                {formatDistanceLabel(n.distanceKm, locale)} ·{" "}
+                                                {deliveryYes ? tPlace("deliveryBadge") : tPlace("counterOnly")}
+                                            </span>
+                                        </Link>
+
+                                        <div className="shrink-0">
+                                            {n.postalCode ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => void handleCopyQuickCode(n.postalCode, e)}
+                                                    aria-label={`Copy ${n.postalCode}`}
+                                                    className={cn(
+                                                        "tap inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-0.5 font-mono text-xs font-extrabold transition-colors",
+                                                        copiedPlaceCode === n.postalCode
+                                                            ? "border-emerald-700 bg-emerald-600/15 text-emerald-900 dark:text-emerald-200"
+                                                            : "border-foreground/55 bg-background text-foreground hover:bg-secondary/35"
+                                                    )}
+                                                >
+                                                    <span>{n.postalCode}</span>
+                                                    {copiedPlaceCode === n.postalCode ? (
+                                                        <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                    ) : (
+                                                        <Copy className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                                    )}
+                                                </button>
+                                            ) : ctrlCode ? (
+                                                <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-muted-foreground">
+                                                    {tPlace("viaCode", { code: ctrlCode })}
+                                                </span>
+                                            ) : (
+                                                <span className="inline-flex items-center rounded-md border border-border bg-muted/50 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+                                                    {tPlace("counterOnly")}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* Compact Homonym District Switcher (when multiple Sri Lankan places share this name) */}
+                    {alternates.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-border pt-2">
+                            <span className="text-[11px] font-semibold text-muted-foreground">
+                                {tPlace("otherLocationsNamed")}:
+                            </span>
+                            {alternates.slice(0, 3).map((alt) => (
+                                <Link
+                                    key={alt.slug}
+                                    href={`/browse?place=${encodeURIComponent(alt.slug)}`}
+                                    onClick={() => {
+                                        recordHistory(alt.name);
+                                        closeForNavigation();
+                                    }}
+                                    className="tap inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-bold text-foreground hover:border-foreground hover:bg-secondary/35 transition-colors"
+                                >
+                                    <span>{alt.district}</span>
+                                    {alt.nearestPostalCode && (
+                                        <span className="font-mono text-[10px] text-muted-foreground">
+                                            {alt.nearestPostalCode}
+                                        </span>
+                                    )}
+                                </Link>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* 2-Button Action Footer */}
+                    <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        <Link
+                            href={`/browse?place=${encodeURIComponent(place.slug)}`}
+                            data-testid="smart-village-open-all"
+                            onClick={() => {
+                                recordHistory(place.name);
+                                closeForNavigation();
+                            }}
+                            className="tap inline-flex items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-foreground bg-primary px-3 py-1.5 text-xs font-extrabold text-primary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95"
+                        >
+                            <span>{tPlace("viewAllNearby", { count: totalNearby })}</span>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </Link>
+
+                        {topDirectionsUrl ? (
+                            <a
+                                href={topDirectionsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="tap inline-flex items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-foreground bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-secondary/30 transition-colors"
+                            >
+                                <Navigation className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                                <span>{tPlace("directions")}</span>
+                            </a>
+                        ) : (
+                            <Link
+                                href={`/place/${place.slug}`}
+                                onClick={() => {
+                                    recordHistory(place.name);
+                                    closeForNavigation();
+                                }}
+                                className="tap inline-flex items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-foreground bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-secondary/30 transition-colors"
+                            >
+                                <span>{tPlace("sharePage")}</span>
+                            </Link>
+                        )}
+                    </div>
                 </div>
             </div>
         );

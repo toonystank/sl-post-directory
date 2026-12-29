@@ -654,6 +654,18 @@
     "type_VILLAGE": "கிராமம்",
     "type_HAMLET": "சிற்றூர்",
     "type_ESTATE": "தோட்டம்",
-    "browseAllInDistrict": "{district} அனைத்து தபால் நிலையங்கள்"
+    "browseAllInDistrict": "{district} அனைத்து தபால் நிலையங்கள்",
+    "noLocalPoPill": "உள்ளூர் நிலையம் இல்லை",
+    "tapToCopy": "நகலெடுக்க தட்டவும்",
+    "usePostcode": "அஞ்சல் குறியீடு",
+    "viaCode": "{code} வழியாக",
+    "counterOnly": "கவுண்டர் மட்டும்",
+    "viewAllNearby": "அருகிலுள்ள {count} ஐயும் காண்க",
+    "recommendedForPlace": "{place} க்கான #1 பரிந்துரை",
+    "rankedNearestHint": "அருகிலுள்ள தூரம் & விநியோகத்தின் அடிப்படையில் கீழே வரிசைப்படுத்தப்பட்டுள்ளது",
+    "sharePage": "பக்கத்தைப் பகிர்",
+    "linkCopied": "இணைப்பு நகலெடுக்கப்பட்டது",
+    "mainPoShort": "தலைமை நிலையம்",
+    "deliveryBadge": "விநியோகம்"
   }
 }

@@ -654,6 +654,18 @@
     "type_VILLAGE": "ගම",
     "type_HAMLET": "කුඩා ගම",
     "type_ESTATE": "වතුයාය",
-    "browseAllInDistrict": "{district} සියලුම තැපැල් කාර්යාල"
+    "browseAllInDistrict": "{district} සියලුම තැපැල් කාර්යාල",
+    "noLocalPoPill": "ප්‍රාදේශීය කාර්යාල නැත",
+    "tapToCopy": "පිටපත් කරන්න",
+    "usePostcode": "තැපැල් කේතය",
+    "viaCode": "{code} හරහා",
+    "counterOnly": "කවුන්ටරය පමණි",
+    "viewAllNearby": "ආසන්න {count} ම බලන්න",
+    "recommendedForPlace": "{place} සඳහා #1 නිර්දේශිත",
+    "rankedNearestHint": "ආසන්නතම දුර හා බෙදාහැරීම් අනුව පහත පෙළගස්වා ඇත",
+    "sharePage": "පිටුව බෙදාගන්න",
+    "linkCopied": "සබැඳිය පිටපත් විය",
+    "mainPoShort": "ප්‍රධාන කාර්යාලය",
+    "deliveryBadge": "බෙදාහැරීම්"
   }
 }

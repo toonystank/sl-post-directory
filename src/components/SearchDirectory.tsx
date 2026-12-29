@@ -3,7 +3,7 @@
 import React, { useRef, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { AlertTriangle, Info, Loader2, LocateFixed, Pin, Plus, Route, SlidersHorizontal, Sparkles, X } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/navigation";
 import { Button } from "@/components/ui/button";
 import AddOfficeModal from "@/components/AddOfficeModal";
@@ -31,6 +31,7 @@ export default function SearchDirectory({
 }: {
     initialData?: InitialDirectoryData;
 }) {
+    const locale = useLocale();
     const t = useTranslations("Search");
     const tBrowse = useTranslations("Browse");
     const tInstall = useTranslations("Install");
@@ -904,8 +905,24 @@ export default function SearchDirectory({
                             activeService={activeService}
                             extraFilters={currentExtra}
                             originCoords={activeOriginCoords}
+                            recommendedPlaceName={
+                                isShowingVillageNearest && placeFallback
+                                    ? locale === "si" && placeFallback.place.nameSi
+                                        ? placeFallback.place.nameSi
+                                        : locale === "ta" && placeFallback.place.nameTa
+                                          ? placeFallback.place.nameTa
+                                          : placeFallback.place.name
+                                    : null
+                            }
                             fetchOffices={fetchOffices}
                         />
+
+                        {isShowingVillageNearest && placeFallback && (
+                            <p className="mt-2 flex items-start gap-1.5 px-1 text-[11px] leading-snug text-muted-foreground">
+                                <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{tPlace("distanceDisclaimer")}</span>
+                            </p>
+                        )}
                     </section>
                 </div>
             </div>
