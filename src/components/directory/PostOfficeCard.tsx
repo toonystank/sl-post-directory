@@ -84,12 +84,13 @@ const PostOfficeCard = React.memo(function PostOfficeCard({
     const isDeliveryYes = /^yes|delivery$/i.test(delivery || "");
     const isDeliveryNo = /^no|non/i.test(delivery || "");
 
-    const handleCopyCode = async (e: React.MouseEvent) => {
+    const handleCopyCode = async (e: React.MouseEvent, overrideCode?: string) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!normalizedCode) return;
+        const codeToCopy = overrideCode || normalizedCode;
+        if (!codeToCopy) return;
         try {
-            await navigator.clipboard.writeText(normalizedCode);
+            await navigator.clipboard.writeText(codeToCopy);
             triggerHaptic("success");
             setCopied(true);
             setTimeout(() => setCopied(false), 1800);
@@ -257,10 +258,39 @@ const PostOfficeCard = React.memo(function PostOfficeCard({
                             </button>
                         </div>
                     ) : hasDistance && ctrlCode ? (
-                        <div className="shrink-0">
-                            <span className="inline-flex h-8 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-bold text-muted-foreground">
-                                {tPlace("viaCode", { code: ctrlCode })}
-                            </span>
+                        <div className="shrink-0 flex flex-col items-end gap-0.5">
+                            {isRecommendedSpotlight ? (
+                                <>
+                                    <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                                        {ctrl?.name
+                                            ? tPlace("viaOffice", { office: ctrl.name })
+                                            : tPlace("usePostcode")}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => void handleCopyCode(e, ctrlCode)}
+                                        aria-label={`${tActions("copy")} ${ctrlCode}`}
+                                        title={copied ? tActions("copied") : `${tActions("copy")}: ${ctrlCode}`}
+                                        className={cn(
+                                            "tap inline-flex h-8 sm:h-10 items-center gap-1.5 rounded-md px-2 sm:px-2.5 font-mono text-xs sm:text-sm font-black tracking-wide transition-colors",
+                                            copied
+                                                ? "border-2 border-emerald-700 bg-emerald-600/15 text-emerald-900 dark:text-emerald-200"
+                                                : "border-2 border-foreground bg-secondary text-secondary-foreground shadow-[0_2px_0_0_hsl(var(--foreground))] hover:opacity-95"
+                                        )}
+                                    >
+                                        <span>{ctrlCode}</span>
+                                        {copied ? (
+                                            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                        ) : (
+                                            <Copy className="h-3.5 w-3.5 shrink-0 text-secondary-foreground/80" aria-hidden="true" />
+                                        )}
+                                    </button>
+                                </>
+                            ) : (
+                                <span className="inline-flex h-8 items-center rounded-md border border-border bg-muted/60 px-2 font-mono text-[11px] font-bold text-muted-foreground">
+                                    {tPlace("viaCode", { code: ctrlCode })}
+                                </span>
+                            )}
                         </div>
                     ) : null}
                 </div>

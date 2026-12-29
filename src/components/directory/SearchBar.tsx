@@ -52,7 +52,11 @@ import {
     addSearchHistory,
     removeSearchHistoryItem,
 } from "@/lib/search-history";
-import { buildGoogleMapsDirectionsUrl, formatDistanceLabel } from "@/lib/geo-nearest";
+import {
+    buildGoogleMapsDirectionsUrl,
+    formatDistanceLabel,
+    resolveEffectivePostalCode,
+} from "@/lib/geo-nearest";
 import { HAS_INDIC_SCRIPT_REGEX } from "@/lib/place-aliases";
 import type { PlaceFallbackPayload, PlaceSummary, SearchMode } from "./types";
 
@@ -531,20 +535,19 @@ export default function SearchBar({
                 };
                 if (controller.signal.aborted) return;
 
-                const mapped: RichAutocompleteSuggestion[] = (data.places || []).slice(0, 3).map((p) => {
+                const mapped: RichAutocompleteSuggestion[] = (data.places || []).slice(0, 4).map((p) => {
                     const top = p.nearestOffices?.[0];
-                    const deliv =
-                        p.nearestOffices?.find((o) => o.roles.includes("nearest_delivery")) ?? top;
+                    const eff = resolveEffectivePostalCode(p.nearestOffices ?? []);
                     return {
-                        label: `${p.name} (${p.district})`,
+                        label: `${p.name} (${p.dsDivision !== p.name ? `${p.dsDivision}, ` : ""}${p.district})`,
                         queryValue: p.name,
                         slug: p.slug,
-                        postalCode: deliv?.postalCode || top?.postalCode || undefined,
+                        postalCode: eff?.postalCode || top?.postalCode || undefined,
                         district: p.district,
                         dsDivision: p.dsDivision,
                         placeType: p.placeType,
                         nearestOfficeName: top?.name,
-                        nearestPostalCode: deliv?.postalCode || top?.postalCode || undefined,
+                        nearestPostalCode: eff?.postalCode || top?.postalCode || undefined,
                         nearestDistanceKm: top?.distanceKm,
                         kind: "place",
                     };
@@ -988,9 +991,33 @@ export default function SearchBar({
                                         </span>
                                     </>
                                 ) : top.controllingOffice?.postalCode ? (
-                                    <span className="inline-flex items-center rounded-md border border-border bg-card px-2 py-1 font-mono text-[11px] font-bold text-muted-foreground">
-                                        {tPlace("viaCode", { code: top.controllingOffice.postalCode })}
-                                    </span>
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={(e) =>
+                                                void handleCopyQuickCode(top.controllingOffice!.postalCode, e)
+                                            }
+                                            aria-label={`Copy ${top.controllingOffice.postalCode}`}
+                                            className={cn(
+                                                "tap inline-flex items-center gap-1.5 rounded-md border-[1.5px] border-dashed px-2.5 py-1 font-mono text-xs sm:text-sm font-black tracking-wide transition-colors",
+                                                copiedPlaceCode === top.controllingOffice.postalCode
+                                                    ? "border-emerald-700 bg-emerald-600/15 text-emerald-900 dark:text-emerald-200"
+                                                    : "border-foreground bg-card text-foreground hover:bg-secondary/50"
+                                            )}
+                                        >
+                                            <span>{top.controllingOffice.postalCode}</span>
+                                            {copiedPlaceCode === top.controllingOffice.postalCode ? (
+                                                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                            ) : (
+                                                <Copy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                            )}
+                                        </button>
+                                        <span className="text-[10px] font-semibold text-muted-foreground truncate max-w-[110px]">
+                                            {copiedPlaceCode === top.controllingOffice.postalCode
+                                                ? "✓"
+                                                : tPlace("viaOffice", { office: top.controllingOffice.name })}
+                                        </span>
+                                    </>
                                 ) : (
                                     <span className="text-[11px] font-semibold text-muted-foreground">
                                         {tPlace("counterOnly")}
@@ -1088,7 +1115,13 @@ export default function SearchBar({
                                     }}
                                     className="tap inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-bold text-foreground hover:border-foreground hover:bg-secondary/35 transition-colors"
                                 >
-                                    <span>{alt.district}</span>
+                                    <span>
+                                        {alt.dsDivision &&
+                                        alt.dsDivision !== alt.name &&
+                                        alt.dsDivision !== alt.district
+                                            ? `${alt.dsDivision}, ${alt.district}`
+                                            : alt.district}
+                                    </span>
                                     {alt.nearestPostalCode && (
                                         <span className="font-mono text-[10px] text-muted-foreground">
                                             {alt.nearestPostalCode}
@@ -1845,7 +1878,11 @@ export default function SearchBar({
                                                         <span className="truncate font-medium">{s.queryValue}</span>
                                                         {s.kind === "place" && s.district && (
                                                             <span className="shrink-0 rounded bg-secondary/45 px-1.5 py-px font-mono text-[9.5px] font-bold text-foreground">
-                                                                {s.district}
+                                                                {s.dsDivision &&
+                                                                s.dsDivision !== s.queryValue &&
+                                                                s.dsDivision !== s.district
+                                                                    ? `${s.dsDivision} · ${s.district}`
+                                                                    : s.district}
                                                             </span>
                                                         )}
                                                         {s.kind !== "place" && s.isCorrection && (

@@ -67,6 +67,7 @@ export interface SearchablePlaceMeta {
     placeType: PlaceType;
     typeRank: number;
     population: number;
+    officialRank: number;
     coordRank: number;
 }
 
@@ -140,6 +141,7 @@ export function buildSearchablePlaceMeta(place: {
     nameTa?: string | null;
     altNames?: string[];
     placeType: PlaceType;
+    gnCode?: string | null;
     dsDivision: string;
     district: string;
     coordPrecision: PlaceCoordPrecision;
@@ -192,6 +194,7 @@ export function buildSearchablePlaceMeta(place: {
         placeType: place.placeType,
         typeRank: PLACE_TYPE_RANK[place.placeType] ?? 5,
         population: place.population ?? 0,
+        officialRank: place.gnCode || place.nameSi || place.nameTa ? 0 : 1,
         coordRank: place.coordPrecision === "EXACT_POINT" ? 0 : place.coordPrecision === "GN_CENTROID" ? 1 : 2,
     };
 }
@@ -426,6 +429,12 @@ export function compareRankedPlaces<T>(
         if (aPref !== bPref) return aPref - bPref;
     }
     if (a.meta.typeRank !== b.meta.typeRank) return a.meta.typeRank - b.meta.typeRank;
+    // Only let real major towns/cities (>= 5,000 pop) override official MOHA trilingual villages;
+    // GeoNames often assigns synthetic placeholder pop=1000 to bare entries without GN/Sinhala/Tamil.
+    const aMajorPop = a.meta.population >= 5000 ? a.meta.population : 0;
+    const bMajorPop = b.meta.population >= 5000 ? b.meta.population : 0;
+    if (aMajorPop !== bMajorPop) return bMajorPop - aMajorPop;
+    if (a.meta.officialRank !== b.meta.officialRank) return a.meta.officialRank - b.meta.officialRank;
     if (a.meta.population !== b.meta.population) return b.meta.population - a.meta.population;
     if (a.meta.coordRank !== b.meta.coordRank) return a.meta.coordRank - b.meta.coordRank;
     if (a.meta.name.length !== b.meta.name.length) return a.meta.name.length - b.meta.name.length;

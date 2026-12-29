@@ -626,7 +626,7 @@
     "noDirectOffice": "{place} හි සෘජු තැපැල් කාර්යාලයක් නොමැත",
     "showingNearest": "ආසන්නතම ශ්‍රී ලංකා තැපැල් කාර්යාල පෙන්වයි",
     "recommendedPostcode": "ආසන්නතම බෙදාහැරීම් තැපැල් කේතය",
-    "otherLocationsNamed": "වෙනත් දිස්ත්‍රික්කවලද ඇත",
+    "otherLocationsNamed": "මෙම නමින් ඇති වෙනත් ප්‍රදේශ",
     "badgeNearest": "ආසන්නතම",
     "badgeNearestDelivery": "ආසන්නතම බෙදාහැරීම්",
     "badgeNearestMain": "ආසන්නතම ප්‍රධාන කාර්යාලය",
@@ -666,6 +666,7 @@
     "sharePage": "පිටුව බෙදාගන්න",
     "linkCopied": "සබැඳිය පිටපත් විය",
     "mainPoShort": "ප්‍රධාන කාර්යාලය",
-    "deliveryBadge": "බෙදාහැරීම්"
+    "deliveryBadge": "බෙදාහැරීම්",
+    "viaOffice": "{office} හරහා"
   }
 }

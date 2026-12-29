@@ -5,6 +5,7 @@ import {
     formatDistanceLabel,
     haversineKm,
     isValidSriLankaCoord,
+    resolveEffectivePostalCode,
     selectNearestOffices,
     type GeoOfficeCandidate,
 } from "./geo-nearest";
@@ -166,4 +167,72 @@ test("formatDistanceLabel and buildGoogleMapsDirectionsUrl format cleanly across
     assert.ok(url.startsWith("https://www.google.com/maps/dir/?"));
     assert.ok(url.includes("destination=9.393500%2C80.407700"));
     assert.ok(url.includes("origin=9.376900%2C80.376600"));
+});
+
+test("selectNearestOffices & resolveEffectivePostalCode honor #1 SPO's controlling delivery office (Elagolla -> Heeressagala + Kandy 20000, not Uda Peradeniya 20404)", () => {
+    const candidates: GeoOfficeCandidate[] = [
+        {
+            id: "heeressagala",
+            slug: "heeressagala",
+            name: "Heeressagala",
+            postalCode: "",
+            type: "Sub Post Office",
+            delivery: "No",
+            division: "Kandy (North)",
+            latitude: 7.258952,
+            longitude: 80.617874,
+            coordPrecision: "VILLAGE_CENTROID",
+            controllingOffice: { id: "kandy", slug: "kandy-20000", name: "Kandy", postalCode: "20000", shortCode: "KY" },
+        },
+        {
+            id: "uda-peradeniya",
+            slug: "uda-peradeniya-20404",
+            name: "Uda Peradeniya",
+            postalCode: "20404",
+            type: "Sub Post Office",
+            delivery: "Yes",
+            division: "Kandy (South)",
+            latitude: 7.249001,
+            longitude: 80.614072,
+            coordPrecision: "VILLAGE_CENTROID",
+            controllingOffice: { id: "peradeniya", slug: "peradeniya-20400", name: "Peradeniya", postalCode: "20400" },
+        },
+        {
+            id: "peradeniya",
+            slug: "peradeniya-20400",
+            name: "Peradeniya",
+            postalCode: "20400",
+            type: "Post Office",
+            delivery: "Yes",
+            division: "Kandy (South)",
+            latitude: 7.26546,
+            longitude: 80.596092,
+            coordPrecision: "EXACT_POI",
+        },
+        {
+            id: "kandy",
+            slug: "kandy-20000",
+            name: "Kandy",
+            postalCode: "20000",
+            type: "Post Office",
+            delivery: "Yes",
+            division: "Kandy (North)",
+            latitude: 7.29037,
+            longitude: 80.632095,
+            coordPrecision: "EXACT_POI",
+        },
+    ];
+
+    // Elagolla, Gangawata Korale (7.26504, 80.6205)
+    const top = selectNearestOffices(7.26504, 80.6205, candidates, { limit: 5 });
+    assert.equal(top[0].slug, "heeressagala");
+    assert.equal(top[0].roles.includes("nearest"), true);
+
+    const deliveryRole = top.find((o) => o.roles.includes("nearest_delivery"));
+    assert.equal(deliveryRole?.slug, "kandy-20000", "Controlling office Kandy 20000 must be delivery parent, not Uda Peradeniya 20404");
+
+    const eff = resolveEffectivePostalCode(top);
+    assert.equal(eff?.office.slug, "heeressagala");
+    assert.equal(eff?.postalCode, "20000");
+    assert.equal(eff?.viaControllingOffice?.name, "Kandy");
 });

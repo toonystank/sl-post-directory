@@ -109,15 +109,31 @@ function buildPlaceResultSet(places: SriLankaPlaceRecord[]): PlaceSearchResultSe
         return { places: [], matchedPlace: null, alternates: [] };
     }
     const matchedPlace = places[0];
-    // Pick up to 6 distinct alternate places (preferring distinct District + DS Division for clean homonym chips)
+    // Prioritize true homonyms (same phonetic name in another DS Division or District)
+    // so users searching "Uda Bowala" or "Elagolla" immediately see all matching villages.
+    const sameName: SriLankaPlaceRecord[] = [];
+    const others: SriLankaPlaceRecord[] = [];
+    for (let i = 1; i < places.length; i++) {
+        const p = places[i];
+        if (
+            p.phoneticStrict === matchedPlace.phoneticStrict ||
+            p.phoneticLoose === matchedPlace.phoneticLoose
+        ) {
+            sameName.push(p);
+        } else {
+            others.push(p);
+        }
+    }
+
+    const candidates = sameName.length > 0 ? sameName : others;
     const alternates: SriLankaPlaceRecord[] = [];
     const seenDistrictDs = new Set<string>([
         `${matchedPlace.district.toLowerCase()}|${matchedPlace.dsDivision.toLowerCase()}`,
     ]);
-    for (let i = 1; i < places.length && alternates.length < 6; i++) {
-        const p = places[i];
+    for (const p of candidates) {
+        if (alternates.length >= 6) break;
         const key = `${p.district.toLowerCase()}|${p.dsDivision.toLowerCase()}`;
-        if (seenDistrictDs.has(key) && places.length > 6) continue;
+        if (seenDistrictDs.has(key) && candidates.length > 6) continue;
         seenDistrictDs.add(key);
         alternates.push(p);
     }

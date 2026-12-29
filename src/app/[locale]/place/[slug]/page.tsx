@@ -5,7 +5,11 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ArrowRight, CheckCircle2, Info, MapPin, Navigation } from "lucide-react";
 import { getPlaceBySlug, searchPlaces } from "@/lib/places-db";
 import { getLocalOfficeBySlug } from "@/lib/local-sqlite";
-import { buildGoogleMapsDirectionsUrl, formatDistanceLabel } from "@/lib/geo-nearest";
+import {
+    buildGoogleMapsDirectionsUrl,
+    formatDistanceLabel,
+    resolveEffectivePostalCode,
+} from "@/lib/geo-nearest";
 import { safeJsonLd } from "@/lib/security";
 import {
     buildEnglishCanonicalAlternates,
@@ -51,15 +55,14 @@ export async function generateMetadata({
         return { title: "Location Not Found" };
     }
 
-    const nearest = place.nearestOffices?.[0];
-    const delivery =
-        place.nearestOffices?.find((o) => o.roles.includes("nearest_delivery") && /^\d{5}$/.test(o.postalCode)) ||
-        nearest;
+    const eff = resolveEffectivePostalCode(place.nearestOffices ?? []);
+    const primaryOffice = eff?.office ?? place.nearestOffices?.[0];
+    const effectiveCode = eff?.postalCode || "";
 
-    const codePart = delivery?.postalCode ? ` (${delivery.postalCode})` : "";
+    const codePart = effectiveCode ? ` (${effectiveCode})` : "";
     const title = `${place.name}, ${place.district} — Nearest Post Office & Postal Code${codePart}`;
-    const description = delivery
-        ? `Find the nearest Sri Lanka Post offices for ${place.name} (${place.dsDivision}, ${place.district} District, ${place.province} Province). Nearest delivery post office: ${delivery.name}${codePart}, ${delivery.distanceKm} km away.`
+    const description = primaryOffice
+        ? `Find the nearest Sri Lanka Post offices for ${place.name} (${place.dsDivision}, ${place.district} District, ${place.province} Province). Nearest post office: ${primaryOffice.name}${eff?.viaControllingOffice ? ` (under ${eff.viaControllingOffice.name} ${effectiveCode})` : codePart}, ${primaryOffice.distanceKm} km away.`
         : `Find the nearest Sri Lanka Post offices and postal codes for ${place.name} in ${place.district} District, Sri Lanka.`;
 
     const pathname = `/place/${place.slug}`;
@@ -124,10 +127,10 @@ export default async function PlaceDetailPage({
     const typeLabel = tPlace(typeKey);
 
     const nearestList = place.nearestOffices ?? [];
-    const recommendedDelivery =
-        nearestList.find((o) => o.roles.includes("nearest_delivery") && /^\d{5}$/.test(o.postalCode)) ||
-        nearestList.find((o) => /^\d{5}$/.test(o.postalCode)) ||
-        null;
+    const effectiveRec = resolveEffectivePostalCode(nearestList);
+    const recommendedDelivery = effectiveRec?.office ?? null;
+    const recommendedCode = effectiveRec?.postalCode ?? "";
+    const recommendedVia = effectiveRec?.viaControllingOffice ?? null;
 
     // Hydrate full PostOffice cards for crisp display
     const cardOffices: PostOffice[] = nearestList.map((n) => {
@@ -197,7 +200,7 @@ export default async function PlaceDetailPage({
             addressLocality: place.dsDivision,
             addressRegion: place.district,
             addressCountry: "LK",
-            ...(recommendedDelivery?.postalCode ? { postalCode: recommendedDelivery.postalCode } : {}),
+            ...(recommendedCode ? { postalCode: recommendedCode } : {}),
         },
     };
 
@@ -268,13 +271,17 @@ export default async function PlaceDetailPage({
                         — {tPlace("showingNearest")}.
                     </p>
 
-                    {/* Recommended Nearest Delivery Postal Code Card */}
-                    {recommendedDelivery && (
+                    {/* Recommended Nearest Office & Postal Code Card (unified with #1 Nearest!) */}
+                    {recommendedDelivery && recommendedCode && (
                         <div className="mt-5 rounded-2xl border-2 border-foreground bg-card p-4 shadow-[0_3px_0_0_hsl(var(--foreground))] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div className="min-w-0">
                                 <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                    <span>{tPlace("recommendedPostcode")}</span>
+                                    <span>
+                                        {recommendedVia
+                                            ? `${tPlace("badgeNearest")} · ${tPlace("viaOffice", { office: recommendedVia.name })}`
+                                            : tPlace("recommendedPostcode")}
+                                    </span>
                                 </span>
                                 <div className="mt-1 flex flex-wrap items-baseline gap-2">
                                     <Link
@@ -297,9 +304,9 @@ export default async function PlaceDetailPage({
                             <div className="flex items-center gap-2 shrink-0">
                                 <div className="inline-flex items-center gap-2 rounded-lg border-2 border-dashed border-foreground bg-secondary/20 px-3.5 py-2">
                                     <span className="font-mono text-xl sm:text-2xl font-black tracking-widest text-foreground">
-                                        {recommendedDelivery.postalCode}
+                                        {recommendedCode}
                                     </span>
-                                    <CopyButton text={recommendedDelivery.postalCode} />
+                                    <CopyButton text={recommendedCode} />
                                 </div>
                                 <a
                                     href={buildGoogleMapsDirectionsUrl(

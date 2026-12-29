@@ -248,8 +248,45 @@ export function selectNearestOffices(
     pool.sort(compareCandidates);
 
     const overallNearest = pool[0];
-    const nearestDelivery = pool.find((s) => s.isDeliveryCoded) ?? null;
-    const nearestMain = pool.find((s) => s.isMain && /^\d{5}$/.test(s.code)) ?? pool.find((s) => s.isMain) ?? null;
+
+    const closestDeliveryPo = pool.find((s) => s.isDeliveryCoded) ?? null;
+
+    // Real Sri Lanka Post rule: when the #1 closest office is a local Non-Delivery / uncoded
+    // Sub Post Office (e.g. Heeressagala 700 m or Dangolla 100 m) controlled by a nearby coded
+    // Delivery Post Office (e.g. Kandy 20000 at 3.1 km), that Controlling Office handles street
+    // delivery for the village's beat — NOT an unrelated SPO in another division (e.g. Uda Peradeniya 20404).
+    // Guard against upstream far-away controlling links (> 12 km or > 2.5x a closer delivery PO).
+    let controllingDelivery: ScoredCandidate | null = null;
+    const ctrlRef = overallNearest.cand.controllingOffice;
+    const ctrlCode = normalizePostalCode(ctrlRef?.postalCode);
+    if (
+        !options.deliveryOnly &&
+        !options.mainOnly &&
+        !overallNearest.isDeliveryCoded &&
+        overallNearest.distanceKm <= 4.0 &&
+        ctrlRef &&
+        /^\d{5}$/.test(ctrlCode)
+    ) {
+        const match =
+            pool.find(
+                (s) =>
+                    (ctrlRef.id && s.cand.id === ctrlRef.id) ||
+                    (ctrlRef.slug && s.cand.slug === ctrlRef.slug)
+            ) ?? null;
+        const closeToSpo = overallNearest.distanceKm <= 1.2;
+        const reasonableVsClosest =
+            !closestDeliveryPo || match === null || match.distanceKm <= closestDeliveryPo.distanceKm * 2.5;
+        if (match && match.distanceKm <= 12 && /^\d{5}$/.test(match.code) && (closeToSpo || reasonableVsClosest)) {
+            controllingDelivery = match;
+        }
+    }
+
+    const nearestDelivery = controllingDelivery ?? closestDeliveryPo;
+    const nearestMain =
+        (controllingDelivery?.isMain ? controllingDelivery : null) ??
+        pool.find((s) => s.isMain && /^\d{5}$/.test(s.code)) ??
+        pool.find((s) => s.isMain) ??
+        null;
 
     const picked: ScoredCandidate[] = [];
     const seenIds = new Set<string>();
@@ -331,6 +368,80 @@ export function selectNearestOffices(
                 : {}),
         };
     });
+}
+
+export interface EffectivePostalCodeResult {
+    office: NearestOfficeResult;
+    postalCode: string;
+    viaControllingOffice: {
+        slug: string;
+        name: string;
+        postalCode: string;
+        shortCode?: string;
+    } | null;
+}
+
+/**
+ * Resolves the single, non-contradictory recommended postal code for a village/place:
+ * 1. If the #1 nearest office has its own 5-digit postcode, use it directly.
+ * 2. If the #1 nearest office is a local counter-only SPO (<= 4 km) under a coded
+ *    controlling office (e.g. Heeressagala -> Kandy 20000), use its controlling office's
+ *    5-digit postcode instead of jumping to a different village's SPO.
+ * 3. Otherwise fall back to the nearest coded delivery office.
+ */
+export function resolveEffectivePostalCode(
+    nearestOffices: readonly NearestOfficeResult[]
+): EffectivePostalCodeResult | null {
+    if (!nearestOffices || nearestOffices.length === 0) return null;
+    const top = nearestOffices[0];
+    const topCode = normalizePostalCode(top.postalCode);
+    if (/^\d{5}$/.test(topCode)) {
+        return { office: top, postalCode: topCode, viaControllingOffice: null };
+    }
+    const delivery =
+        nearestOffices.find(
+            (o) => o.roles.includes("nearest_delivery") && /^\d{5}$/.test(normalizePostalCode(o.postalCode))
+        ) ?? nearestOffices.find((o) => /^\d{5}$/.test(normalizePostalCode(o.postalCode)));
+    const ctrl = top.controllingOffice;
+    const ctrlCode = normalizePostalCode(ctrl?.postalCode);
+    // Trust #1 SPO's controlling office when it matches the validated nearest_delivery office
+    // (guarantees zero contradiction with selectNearestOffices' distance guard!)
+    if (
+        ctrl &&
+        /^\d{5}$/.test(ctrlCode) &&
+        (!delivery || delivery.slug === ctrl.slug || normalizePostalCode(delivery.postalCode) === ctrlCode)
+    ) {
+        return {
+            office: top,
+            postalCode: ctrlCode,
+            viaControllingOffice: {
+                slug: ctrl.slug,
+                name: ctrl.name,
+                postalCode: ctrlCode,
+                ...(ctrl.shortCode ? { shortCode: ctrl.shortCode } : {}),
+            },
+        };
+    }
+    if (delivery) {
+        return {
+            office: delivery,
+            postalCode: normalizePostalCode(delivery.postalCode),
+            viaControllingOffice: null,
+        };
+    }
+    if (ctrl && /^\d{5}$/.test(ctrlCode)) {
+        return {
+            office: top,
+            postalCode: ctrlCode,
+            viaControllingOffice: {
+                slug: ctrl.slug,
+                name: ctrl.name,
+                postalCode: ctrlCode,
+                ...(ctrl.shortCode ? { shortCode: ctrl.shortCode } : {}),
+            },
+        };
+    }
+    return null;
 }
 
 export function buildGoogleMapsDirectionsUrl(

@@ -626,7 +626,7 @@
     "noDirectOffice": "No direct post office in {place}",
     "showingNearest": "Showing the nearest Sri Lanka Post offices",
     "recommendedPostcode": "Nearest delivery postal code",
-    "otherLocationsNamed": "Also in other districts",
+    "otherLocationsNamed": "Other places with this name",
     "badgeNearest": "Nearest",
     "badgeNearestDelivery": "Nearest Delivery PO",
     "badgeNearestMain": "Nearest Main PO",
@@ -666,6 +666,7 @@
     "sharePage": "Share page",
     "linkCopied": "Link copied",
     "mainPoShort": "Main PO",
-    "deliveryBadge": "Delivery"
+    "deliveryBadge": "Delivery",
+    "viaOffice": "via {office}"
   }
 }

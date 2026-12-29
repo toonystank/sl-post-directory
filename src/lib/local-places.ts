@@ -163,6 +163,7 @@ function loadCompactPlacesIndex(): LoadedPlacesIndex | null {
                 nameTa,
                 altNames,
                 placeType,
+                gnCode,
                 dsDivision,
                 district,
                 coordPrecision,

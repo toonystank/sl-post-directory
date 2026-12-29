@@ -626,7 +626,7 @@
     "noDirectOffice": "{place} இல் நேரடி தபால் நிலையம் இல்லை",
     "showingNearest": "அருகிலுள்ள இலங்கை தபால் நிலையங்களைக் காட்டுகிறது",
     "recommendedPostcode": "அருகிலுள்ள விநியோக தபால் குறியீடு",
-    "otherLocationsNamed": "பிற மாவட்டங்களிலும் உள்ளது",
+    "otherLocationsNamed": "இதே பெயரில் உள்ள பிற இடங்கள்",
     "badgeNearest": "மிக அருகில்",
     "badgeNearestDelivery": "அருகிலுள்ள விநியோகம்",
     "badgeNearestMain": "அருகிலுள்ள தலைமை நிலையம்",
@@ -666,6 +666,7 @@
     "sharePage": "பக்கத்தைப் பகிர்",
     "linkCopied": "இணைப்பு நகலெடுக்கப்பட்டது",
     "mainPoShort": "தலைமை நிலையம்",
-    "deliveryBadge": "விநியோகம்"
+    "deliveryBadge": "விநியோகம்",
+    "viaOffice": "{office} வழியாக"
   }
 }

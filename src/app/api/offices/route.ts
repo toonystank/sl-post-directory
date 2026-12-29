@@ -1,6 +1,7 @@
 import { hasDatabaseUrl, prisma } from "@/lib/prisma";
 import { queryLocalOffices } from "@/lib/local-sqlite";
 import { searchPlaces } from "@/lib/places-db";
+import { resolveEffectivePostalCode } from "@/lib/geo-nearest";
 import { clampPagination, escapeSqlLike } from "@/lib/security";
 import type { PlaceFallbackPayload } from "@/components/directory/types";
 import { formatSriLankaPhone, normalizePostalCode } from "@/lib/site";
@@ -145,8 +146,7 @@ async function resolvePlaceFallbackIfNeeded(
             },
             alternates: res.alternates.map((a) => {
                 const top = a.nearestOffices?.[0];
-                const delivery =
-                    a.nearestOffices?.find((o) => o.roles.includes("nearest_delivery")) ?? top;
+                const eff = resolveEffectivePostalCode(a.nearestOffices ?? []);
                 return {
                     slug: a.slug,
                     name: a.name,
@@ -156,7 +156,7 @@ async function resolvePlaceFallbackIfNeeded(
                     dsDivision: a.dsDivision,
                     district: a.district,
                     province: a.province,
-                    nearestPostalCode: delivery?.postalCode || top?.postalCode || undefined,
+                    nearestPostalCode: eff?.postalCode || top?.postalCode || undefined,
                     nearestOfficeName: top?.name || undefined,
                     nearestDistanceKm: top?.distanceKm,
                 };

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchPlaces } from "@/lib/places-db";
+import { resolveEffectivePostalCode } from "@/lib/geo-nearest";
 import type { PlaceFallbackPayload, PlaceSummary } from "@/components/directory/types";
 import type { SriLankaPlaceRecord } from "@/lib/place-search";
 
@@ -44,8 +45,7 @@ export async function GET(request: NextRequest) {
         const matchedPlace = res.matchedPlace ? toPlaceSummary(res.matchedPlace) : null;
         const alternates: PlaceFallbackPayload["alternates"] = res.alternates.map((a) => {
             const top = a.nearestOffices?.[0];
-            const delivery =
-                a.nearestOffices?.find((o) => o.roles.includes("nearest_delivery")) ?? top;
+            const eff = resolveEffectivePostalCode(a.nearestOffices ?? []);
             return {
                 slug: a.slug,
                 name: a.name,
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
                 dsDivision: a.dsDivision,
                 district: a.district,
                 province: a.province,
-                nearestPostalCode: delivery?.postalCode || top?.postalCode || undefined,
+                nearestPostalCode: eff?.postalCode || top?.postalCode || undefined,
                 nearestOfficeName: top?.name || undefined,
                 nearestDistanceKm: top?.distanceKm,
             };
