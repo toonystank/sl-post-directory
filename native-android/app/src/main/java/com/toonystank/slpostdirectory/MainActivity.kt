@@ -42,6 +42,7 @@ import com.toonystank.slpostdirectory.data.AuthSessionStore
 import com.toonystank.slpostdirectory.data.GuideArticle
 import com.toonystank.slpostdirectory.data.NewsRepository
 import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.PlaceRecord
 import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesAssetBundle
@@ -63,6 +64,7 @@ import com.toonystank.slpostdirectory.ui.screens.HomeScreen
 import com.toonystank.slpostdirectory.ui.screens.LoginScreen
 import com.toonystank.slpostdirectory.ui.screens.NewsScreen
 import com.toonystank.slpostdirectory.ui.screens.OfficeDetailScreen
+import com.toonystank.slpostdirectory.ui.screens.PlaceDetailScreen
 import com.toonystank.slpostdirectory.ui.screens.ProfileScreen
 import com.toonystank.slpostdirectory.ui.screens.ScannerScreen
 import com.toonystank.slpostdirectory.ui.screens.TrackScreen
@@ -155,6 +157,7 @@ private fun LankaPostRootApp(
 
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var officeStack by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
+    var placeStack by remember { mutableStateOf<List<PlaceRecord>>(emptyList()) }
     var activeGuide by remember { mutableStateOf<GuideArticle?>(null) }
     var moreSheetOpen by remember { mutableStateOf(false) }
     var scannerOpen by remember { mutableStateOf(false) }
@@ -167,6 +170,7 @@ private fun LankaPostRootApp(
     var pendingBrowseQuery by remember { mutableStateOf("") }
     var pendingBrowseDivision by remember { mutableStateOf<String?>(null) }
     var pendingBrowse24h by remember { mutableStateOf(false) }
+    var pendingBrowseNearMe by remember { mutableStateOf(false) }
     var pendingTrackQuery by remember { mutableStateOf<String?>(null) }
 
     // Offline + Online Data States
@@ -252,12 +256,13 @@ private fun LankaPostRootApp(
         trackingHistory.any { !TERMINAL_TRACK_STATUSES.contains(it.statusCategory) }
     }
 
-    val isSubPage = overlayPage != OverlayPage.NONE || officeStack.isNotEmpty() || activeGuide != null
+    val isSubPage = overlayPage != OverlayPage.NONE || officeStack.isNotEmpty() || placeStack.isNotEmpty() || activeGuide != null
     val subPageTitle = when {
         overlayPage == OverlayPage.LOGIN -> "Sign In"
         overlayPage == OverlayPage.PROFILE -> "My Profile & Saved"
         overlayPage == OverlayPage.ADMIN -> "Admin Control Desk"
         officeStack.isNotEmpty() -> officeStack.last().name
+        placeStack.isNotEmpty() -> placeStack.last().name
         activeGuide != null -> "Postal Dispatch"
         else -> ""
     }
@@ -269,6 +274,7 @@ private fun LankaPostRootApp(
             overlayPage == OverlayPage.ADMIN -> overlayPage = OverlayPage.PROFILE
             overlayPage != OverlayPage.NONE -> overlayPage = OverlayPage.NONE
             officeStack.isNotEmpty() -> officeStack = officeStack.dropLast(1)
+            placeStack.isNotEmpty() -> placeStack = placeStack.dropLast(1)
             activeGuide != null -> activeGuide = null
             currentTab != AppTab.HOME -> currentTab = AppTab.HOME
         }
@@ -301,12 +307,14 @@ private fun LankaPostRootApp(
                                 overlayPage == OverlayPage.ADMIN -> overlayPage = OverlayPage.PROFILE
                                 overlayPage != OverlayPage.NONE -> overlayPage = OverlayPage.NONE
                                 officeStack.isNotEmpty() -> officeStack = officeStack.dropLast(1)
+                                placeStack.isNotEmpty() -> placeStack = placeStack.dropLast(1)
                                 activeGuide != null -> activeGuide = null
                             }
                         },
                         onLogoClick = {
                             overlayPage = OverlayPage.NONE
                             officeStack = emptyList()
+                            placeStack = emptyList()
                             activeGuide = null
                             currentTab = AppTab.HOME
                         },
@@ -333,6 +341,7 @@ private fun LankaPostRootApp(
                         overlayPage == OverlayPage.PROFILE -> "overlay:profile"
                         overlayPage == OverlayPage.ADMIN -> "overlay:admin"
                         officeStack.isNotEmpty() -> "office:${officeStack.last().slug}"
+                        placeStack.isNotEmpty() -> "place:${placeStack.last().slug}"
                         activeGuide != null -> "guide:${activeGuide!!.slug}"
                         else -> "tab:${currentTab.name}"
                     }
@@ -364,6 +373,7 @@ private fun LankaPostRootApp(
                                         session = authSession,
                                         apiClient = adminApi,
                                         officeRepo = officeRepo,
+                                        placeRepo = placeRepo,
                                         cachedBookmarks = userBookmarks,
                                         onProfileUpdated = { updated ->
                                             authSession = authSession.copy(user = updated)
@@ -376,11 +386,18 @@ private fun LankaPostRootApp(
                                         onOpenAdminDesk = { overlayPage = OverlayPage.ADMIN },
                                         onOpenOffice = { office ->
                                             overlayPage = OverlayPage.NONE
+                                            placeStack = emptyList()
                                             officeStack = listOf(office)
+                                        },
+                                        onOpenPlace = { place ->
+                                            overlayPage = OverlayPage.NONE
+                                            officeStack = emptyList()
+                                            placeStack = listOf(place)
                                         },
                                         onOpenPlaceSearch = { placeName ->
                                             overlayPage = OverlayPage.NONE
                                             officeStack = emptyList()
+                                            placeStack = emptyList()
                                             pendingBrowseQuery = placeName
                                             currentTab = AppTab.BROWSE
                                         },
@@ -444,10 +461,62 @@ private fun LankaPostRootApp(
                                         onOpenOffice = { next -> officeStack = officeStack + next },
                                         onOpenDivision = { div ->
                                             officeStack = emptyList()
+                                            placeStack = emptyList()
                                             pendingBrowseQuery = ""
                                             pendingBrowseDivision = div
                                             currentTab = AppTab.BROWSE
                                         },
+                                    )
+                                }
+                                targetRoute.startsWith("place:") && placeStack.isNotEmpty() -> {
+                                    val activePlace = placeStack.last()
+                                    val isBookmarked = userBookmarks.any {
+                                        it.targetType == "PLACE" && it.targetSlug == activePlace.slug
+                                    }
+                                    val (_, effectiveCode, _) = activePlace.resolveEffectivePrimary()
+                                    PlaceDetailScreen(
+                                        place = activePlace,
+                                        officeRepo = officeRepo,
+                                        placeRepo = placeRepo,
+                                        isBookmarked = isBookmarked,
+                                        onToggleBookmark = {
+                                            if (!authSession.isLoggedIn) {
+                                                overlayPage = OverlayPage.LOGIN
+                                                return@PlaceDetailScreen
+                                            }
+                                            scope.launch {
+                                                if (isBookmarked) {
+                                                    val next = userBookmarks.filterNot {
+                                                        it.targetType == "PLACE" && it.targetSlug == activePlace.slug
+                                                    }
+                                                    userBookmarks = next
+                                                    authStore.saveCachedBookmarks(next)
+                                                    adminApi.deleteBookmark("PLACE", activePlace.slug)
+                                                    Toast.makeText(context, "Removed from saved", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    adminApi.saveBookmark(
+                                                        targetType = "PLACE",
+                                                        targetSlug = activePlace.slug,
+                                                        label = activePlace.name,
+                                                        subtitle = listOf(activePlace.dsDivision, activePlace.district)
+                                                            .filter { it.isNotBlank() }
+                                                            .joinToString(" · "),
+                                                        postalCode = effectiveCode,
+                                                    ).onSuccess { saved ->
+                                                        val next = listOf(saved) + userBookmarks.filterNot {
+                                                            it.targetType == "PLACE" && it.targetSlug == activePlace.slug
+                                                        }
+                                                        userBookmarks = next
+                                                        authStore.saveCachedBookmarks(next)
+                                                        Toast.makeText(context, "Saved ${activePlace.name}", Toast.LENGTH_SHORT).show()
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onOpenOffice = { next -> officeStack = officeStack + next },
+                                        onOpenPlace = { next -> placeStack = placeStack + next },
                                     )
                                 }
                                 targetRoute.startsWith("guide:") && activeGuide != null -> {
@@ -459,8 +528,10 @@ private fun LankaPostRootApp(
                                 targetRoute == "tab:${AppTab.HOME.name}" -> {
                                     HomeScreen(
                                         officeRepo = officeRepo,
+                                        placeRepo = placeRepo,
                                         ratesEngine = ratesEngine,
                                         officesLoaded = officesLoaded,
+                                        placesLoaded = placesLoaded,
                                         totalOffices = totalOffices,
                                         divisions = divisions,
                                         latestGuides = guides,
@@ -481,9 +552,18 @@ private fun LankaPostRootApp(
                                             pendingBrowseQuery = q
                                             pendingBrowseDivision = div
                                             pendingBrowse24h = only24h
+                                            pendingBrowseNearMe = false
+                                            currentTab = AppTab.BROWSE
+                                        },
+                                        onOpenNearMe = {
+                                            pendingBrowseQuery = ""
+                                            pendingBrowseDivision = null
+                                            pendingBrowse24h = false
+                                            pendingBrowseNearMe = true
                                             currentTab = AppTab.BROWSE
                                         },
                                         onOpenOffice = { office -> officeStack = listOf(office) },
+                                        onOpenPlace = { place -> placeStack = listOf(place) },
                                         onOpenTrack = { q ->
                                             pendingTrackQuery = q
                                             currentTab = AppTab.TRACK
@@ -520,11 +600,14 @@ private fun LankaPostRootApp(
                                         initialQuery = pendingBrowseQuery,
                                         initialDivision = pendingBrowseDivision,
                                         initialOnly24Hour = pendingBrowse24h,
+                                        initialOpenNearMe = pendingBrowseNearMe,
                                         onOpenOffice = { office -> officeStack = listOf(office) },
+                                        onOpenPlace = { place -> placeStack = listOf(place) },
                                         onConsumeInitialFilters = {
                                             pendingBrowseQuery = ""
                                             pendingBrowseDivision = null
                                             pendingBrowse24h = false
+                                            pendingBrowseNearMe = false
                                         },
                                     )
                                 }
@@ -604,6 +687,7 @@ private fun LankaPostRootApp(
                             hasActiveParcel = hasActiveParcel,
                             onSelectTab = { tab ->
                                 officeStack = emptyList()
+                                placeStack = emptyList()
                                 activeGuide = null
                                 currentTab = tab
                             },
@@ -669,6 +753,7 @@ private fun LankaPostRootApp(
                             scannerOpen = false
                             overlayPage = OverlayPage.NONE
                             officeStack = emptyList()
+                            placeStack = emptyList()
                             activeGuide = null
                             pendingTrackQuery = codes.joinToString(" ")
                             currentTab = AppTab.TRACK

@@ -51,6 +51,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Mail
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -88,6 +89,8 @@ import com.toonystank.slpostdirectory.data.GuideArticle
 import com.toonystank.slpostdirectory.data.NativeSmartIntent
 import com.toonystank.slpostdirectory.data.OfficeRepository
 import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
+import com.toonystank.slpostdirectory.data.PlaceRecord
+import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesEngine
 import com.toonystank.slpostdirectory.data.SmartPredictChip
@@ -133,8 +136,10 @@ private val POPULAR_RATES = listOf(
 @Composable
 fun HomeScreen(
     officeRepo: OfficeRepository,
+    placeRepo: PlaceRepository,
     ratesEngine: RatesEngine,
     officesLoaded: Boolean,
+    placesLoaded: Boolean,
     totalOffices: Int,
     divisions: List<String>,
     latestGuides: List<GuideArticle>,
@@ -146,7 +151,9 @@ fun HomeScreen(
     onRemoveSearchHistory: (String) -> Unit,
     onOpenCalculator: (mode: String, countryCode: String?, weightGrams: Int?, codAmount: Int?) -> Unit,
     onOpenBrowse: (query: String, division: String?, only24Hour: Boolean) -> Unit,
+    onOpenNearMe: () -> Unit,
     onOpenOffice: (PostOfficeRecord) -> Unit,
+    onOpenPlace: (PlaceRecord) -> Unit,
     onOpenTrack: (initialQuery: String?) -> Unit,
     onOpenScanner: () -> Unit,
     onOpenNews: () -> Unit,
@@ -188,6 +195,7 @@ fun HomeScreen(
     var predictChips by remember { mutableStateOf<List<SmartPredictChip>>(emptyList()) }
     var officeMatches by remember { mutableStateOf<List<PostOfficeRecord>>(emptyList()) }
     var officeSuggestions by remember { mutableStateOf<List<OfficeSuggestionHint>>(emptyList()) }
+    var placeMatches by remember { mutableStateOf<List<PlaceRecord>>(emptyList()) }
 
     // Reset manual weight/amount overrides whenever the user edits the query text
     LaunchedEffect(searchQuery) {
@@ -195,15 +203,16 @@ fun HomeScreen(
         codAmountOverride = null
     }
 
-    // Run smart intent immediately (<1ms) and debounce 4,036-office search slightly so rapid typing
-    // ("c" -> "co" -> "cos" -> "cod") never flashes transient 2-letter office dropdowns.
-    LaunchedEffect(searchQuery, officesLoaded, strings.code, weightOverrideGrams, codAmountOverride) {
+    // Run smart intent immediately (<1ms) and debounce 4,036-office + 66,533-village search slightly so rapid typing
+    // ("c" -> "co" -> "cos" -> "cod") never flashes transient 2-letter dropdowns.
+    LaunchedEffect(searchQuery, officesLoaded, placesLoaded, strings.code, weightOverrideGrams, codAmountOverride) {
         val q = searchQuery.trim()
         if (q.isEmpty()) {
             smartIntent = null
             predictChips = emptyList()
             officeMatches = emptyList()
             officeSuggestions = emptyList()
+            placeMatches = emptyList()
             return@LaunchedEffect
         }
         val (intentRes, chipsRes, suppressOffices) = withContext(Dispatchers.Default) {
@@ -223,6 +232,7 @@ fun HomeScreen(
         if (!officesLoaded || q.length < 2 || suppressOffices) {
             officeMatches = emptyList()
             officeSuggestions = emptyList()
+            placeMatches = emptyList()
             return@LaunchedEffect
         }
         delay(130)
@@ -231,6 +241,11 @@ fun HomeScreen(
         }
         officeMatches = searchRes.offices
         officeSuggestions = searchRes.suggestions
+        placeMatches = if (placesLoaded && !q.all { it.isDigit() }) {
+            placeRepo.searchPlaces(q, officeRepo, limit = 6)
+        } else {
+            emptyList()
+        }
     }
 
     fun submitSearch(raw: String = searchQuery) {
@@ -278,7 +293,13 @@ fun HomeScreen(
                 }
                 return
             }
-            null -> onOpenBrowse(q, null, false)
+            null -> {
+                if (officeMatches.isEmpty() && placeMatches.isNotEmpty() && q.equals(searchQuery.trim(), ignoreCase = true)) {
+                    onOpenPlace(placeMatches.first())
+                } else {
+                    onOpenBrowse(q, null, false)
+                }
+            }
         }
     }
 
@@ -454,6 +475,7 @@ fun HomeScreen(
                 predictChips = predictChips,
                 officeMatches = officeMatches,
                 officeSuggestions = officeSuggestions,
+                placeMatches = placeMatches,
                 ratesEngine = ratesEngine,
                 currency = currency,
                 lkrPerUsd = lkrPerUsd,
@@ -492,6 +514,11 @@ fun HomeScreen(
                     onAddSearchHistory(office.name)
                     searchExpanded = false
                     onOpenOffice(office)
+                },
+                onOpenPlace = { place ->
+                    onAddSearchHistory(place.name)
+                    searchExpanded = false
+                    onOpenPlace(place)
                 },
             )
         }
@@ -617,7 +644,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Secondary Utilities: Directory & Postal News
+                // Secondary Utilities: Directory & Postal News + Near Me (Offline GPS)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -633,6 +660,78 @@ fun HomeScreen(
                         icon = Icons.Outlined.Newspaper,
                         onClick = onOpenNews,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // 1-Tap Near Me (Offline GPS across 4,036 offices & 66,533 villages)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.secondary.copy(alpha = if (colors.isDark) 0.22f else 0.34f))
+                        .border(BorderStroke(1.5.dp, colors.frame), RoundedCornerShape(14.dp))
+                        .clickable { onOpenNearMe() }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.secondary)
+                                .border(1.dp, colors.frame, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MyLocation,
+                                contentDescription = null,
+                                tint = colors.secondaryForeground,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = when (strings.code) {
+                                    "si" -> "මගේ ළඟම තැපැල් කාර්යාල"
+                                    "ta" -> "எனக்கு அருகிலுள்ள அஞ்சல் நிலையங்கள்"
+                                    else -> "Near Me · Nearest Post Offices"
+                                },
+                                color = colors.foreground,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = when (strings.code) {
+                                    "si" -> "GPS මගින් ළඟම කාර්යාල සහ තැපැල් කේත සොයන්න"
+                                    "ta" -> "GPS மூலம் அருகிலுள்ள அஞ்சல் நிலையங்களைக் கண்டறியவும்"
+                                    else -> "Instant offline GPS lookup · 66,533 villages supported"
+                                },
+                                color = colors.mutedForeground,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "GPS",
+                        color = colors.foreground,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.card)
+                            .border(1.dp, colors.frame.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }
             }

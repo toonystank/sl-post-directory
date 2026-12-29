@@ -6,8 +6,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStreamReader
 import java.util.zip.GZIPInputStream
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -25,6 +28,32 @@ private val PLACE_NON_ALNUM = Regex("[^a-z0-9]")
 private val PLACE_HARD_C = Regex("c(?=[eiy])")
 private val PLACE_COLLAPSE = Regex("(.)\\1+")
 private val PLACE_HAS_INDIC = Regex("[\\u0D80-\\u0DFF\\u0B80-\\u0BFF]")
+private val PLACE_SPACES = Regex("\\s+")
+
+fun formatDistanceLabel(distanceKm: Double, locale: String = "en"): String {
+    val label = if (distanceKm < 1.0) {
+        val meters = (distanceKm * 1000.0).roundToInt().coerceAtLeast(50)
+        val rounded = ((meters + 25) / 50) * 50
+        "$rounded m"
+    } else {
+        "${"%.1f".format(distanceKm)} km"
+    }
+    return when (locale) {
+        "si" -> "$label දුරින්"
+        "ta" -> "$label தொலைவில்"
+        else -> "$label away"
+    }
+}
+
+fun formatShortDistance(distanceKm: Double): String {
+    return if (distanceKm < 1.0) {
+        val meters = (distanceKm * 1000.0).roundToInt().coerceAtLeast(50)
+        val rounded = ((meters + 25) / 50) * 50
+        "$rounded m"
+    } else {
+        "${"%.1f".format(distanceKm)} km"
+    }
+}
 
 private fun placePhoneticStrict(raw: String): String {
     val compact = raw.lowercase().replace(PLACE_NON_ALNUM, "")
@@ -62,6 +91,43 @@ private fun placePhoneticLoose(strict: String): String {
     return PLACE_COLLAPSE.replace(s, "$1")
 }
 
+private fun boundedEditDist(a: String, b: String, maxDist: Int): Int {
+    if (a == b) return 0
+    val la = a.length
+    val lb = b.length
+    if (abs(la - lb) > maxDist) return maxDist + 1
+    var prev2 = IntArray(lb + 1)
+    var prev1 = IntArray(lb + 1) { it }
+    var curr = IntArray(lb + 1)
+    for (i in 1..la) {
+        curr[0] = i
+        var rowMin = i
+        val chA = a[i - 1]
+        val prevA = if (i > 1) a[i - 2] else '\u0000'
+        for (j in 1..lb) {
+            val chB = b[j - 1]
+            val cost = if (chA == chB) 0 else 1
+            var v = prev1[j] + 1
+            val ins = curr[j - 1] + 1
+            if (ins < v) v = ins
+            val sub = prev1[j - 1] + cost
+            if (sub < v) v = sub
+            if (i > 1 && j > 1 && chA == b[j - 2] && prevA == chB) {
+                val tr = prev2[j - 2] + 1
+                if (tr < v) v = tr
+            }
+            curr[j] = v
+            if (v < rowMin) rowMin = v
+        }
+        if (rowMin > maxDist) return maxDist + 1
+        val tmp = prev2
+        prev2 = prev1
+        prev1 = curr
+        curr = tmp
+    }
+    return prev1[lb]
+}
+
 private class CompactPlaceEntry(
     val slug: String,
     val name: String,
@@ -90,15 +156,18 @@ data class NearbyOfficeHit(
 /**
  * Offline 66,533 Sri Lanka villages / GN / DS / towns repository backed by bundled
  * `places_compact.json.gz` (3.19 MB). Streams with Android's `JsonReader` so peak RAM
- * stays tiny and searches resolve in <15ms completely offline.
+ * stays tiny and searches resolve in <15ms completely offline with homonym & fuzzy support.
  */
 class PlaceRepository(private val context: Context) {
     @Volatile private var loaded = false
     @Volatile private var districts: Array<String> = emptyArray()
+    @Volatile private var districtsLower: Array<String> = emptyArray()
     @Volatile private var dsDivisions: Array<String> = emptyArray()
+    @Volatile private var dsLower: Array<String> = emptyArray()
     @Volatile private var provinces: Array<String> = emptyArray()
     @Volatile private var officeSlugs: Array<String> = emptyArray()
     @Volatile private var entries: List<CompactPlaceEntry> = emptyList()
+    @Volatile private var bySlug: Map<String, CompactPlaceEntry> = emptyMap()
     @Volatile private var byStrict: Map<String, List<CompactPlaceEntry>> = emptyMap()
     @Volatile private var byLoose: Map<String, List<CompactPlaceEntry>> = emptyMap()
 
@@ -187,9 +256,11 @@ class PlaceRepository(private val context: Context) {
                 }
             }
 
+            val slugMap = HashMap<String, CompactPlaceEntry>(rows.size * 2)
             val strictMap = HashMap<String, MutableList<CompactPlaceEntry>>(rows.size / 2)
             val looseMap = HashMap<String, MutableList<CompactPlaceEntry>>(rows.size / 2)
             for (e in rows) {
+                slugMap[e.slug] = e
                 if (e.strict.isNotEmpty()) {
                     strictMap.getOrPut(e.strict) { ArrayList(2) }.add(e)
                 }
@@ -199,10 +270,13 @@ class PlaceRepository(private val context: Context) {
             }
 
             districts = dList.toTypedArray()
+            districtsLower = dList.map { it.lowercase() }.toTypedArray()
             dsDivisions = dsList.toTypedArray()
+            dsLower = dsList.map { it.lowercase() }.toTypedArray()
             provinces = prList.toTypedArray()
             officeSlugs = oList.toTypedArray()
             entries = rows
+            bySlug = slugMap
             byStrict = strictMap
             byLoose = looseMap
             loaded = true
@@ -263,6 +337,55 @@ class PlaceRepository(private val context: Context) {
         )
     }
 
+    fun getBySlug(slug: String, officeRepo: OfficeRepository): PlaceRecord? {
+        if (!loaded) return null
+        val entry = bySlug[slug.trim().lowercase()] ?: return null
+        return hydrate(entry, officeRepo)
+    }
+
+    /**
+     * Finds same-name homonym villages in other DS divisions or districts
+     * (e.g., Uda Bowala in Kandy vs Udabowala in Nuwara Eliya).
+     */
+    suspend fun findHomonyms(
+        place: PlaceRecord,
+        officeRepo: OfficeRepository,
+        limit: Int = 6,
+    ): List<PlaceRecord> = withContext(Dispatchers.Default) {
+        if (!loaded) return@withContext emptyList()
+        val strict = placePhoneticStrict(place.name)
+        val loose = placePhoneticLoose(strict)
+        val candidates = ArrayList<CompactPlaceEntry>()
+        val seen = HashSet<String>()
+        seen.add(place.slug)
+
+        byStrict[strict]?.forEach { e -> if (seen.add(e.slug)) candidates.add(e) }
+        if (candidates.size < limit && loose.length >= 4) {
+            byLoose[loose]?.forEach { e -> if (seen.add(e.slug)) candidates.add(e) }
+        }
+
+        val currentKey = "${place.district.lowercase()}|${place.dsDivision.lowercase()}"
+        val seenDistrictDs = HashSet<String>().apply { add(currentKey) }
+        val result = ArrayList<PlaceRecord>(limit)
+
+        candidates.sortWith(
+            compareByDescending<CompactPlaceEntry> { (if (it.nameSi.isNotEmpty() && it.nameTa.isNotEmpty()) 2 else 0) + if (it.gnCode.isNotEmpty()) 1 else 0 }
+                .thenBy { it.typeIdx.toInt() }
+                .thenByDescending { it.population }
+        )
+
+        for (e in candidates) {
+            if (result.size >= limit) break
+            val dLow = districtsLower.getOrElse(e.distIdx.toInt()) { "" }
+            val dsLow = dsLower.getOrElse(e.dsIdx.toInt()) { "" }
+            val key = "$dLow|$dsLow"
+            if (seenDistrictDs.contains(key) && candidates.size > limit) continue
+            seenDistrictDs.add(key)
+            result.add(hydrate(e, officeRepo))
+        }
+        result
+    }
+
     suspend fun searchPlaces(
         rawQuery: String,
         officeRepo: OfficeRepository,
@@ -273,7 +396,7 @@ class PlaceRepository(private val context: Context) {
         if (q.length < 2) return@withContext emptyList()
 
         val isIndic = PLACE_HAS_INDIC.containsMatchIn(q)
-        val scored = ArrayList<Pair<CompactPlaceEntry, Int>>(32)
+        val scored = ArrayList<Pair<CompactPlaceEntry, Int>>(48)
 
         if (isIndic) {
             for (e in entries) {
@@ -287,30 +410,54 @@ class PlaceRepository(private val context: Context) {
             }
         } else {
             val qLower = q.lowercase()
+            val tokens = qLower.split(PLACE_SPACES).filter { it.isNotBlank() }
             val qStrict = placePhoneticStrict(qLower)
             val qLoose = placePhoneticLoose(qStrict)
-            val seen = HashSet<String>(64)
+            val seen = HashSet<String>(96)
+
+            fun officialBonus(e: CompactPlaceEntry): Int {
+                val hasBothScripts = e.nameSi.isNotEmpty() && e.nameTa.isNotEmpty()
+                val hasGn = e.gnCode.isNotEmpty()
+                return (if (hasBothScripts) 30 else if (e.nameSi.isNotEmpty() || e.nameTa.isNotEmpty()) 15 else 0) +
+                    (if (hasGn) 20 else 0)
+            }
 
             // 1. Instant hash bucket hits (O(1))
             if (qStrict.isNotEmpty()) {
                 byStrict[qStrict]?.forEach { e ->
                     if (seen.add(e.slug)) {
-                        val base = if (e.nameLower == qLower) 1000 else 920
-                        val trilingualBonus = if (e.nameSi.isNotEmpty() || e.nameTa.isNotEmpty()) 25 else 0
-                        val gnBonus = if (e.gnCode.isNotEmpty()) 15 else 0
-                        scored.add(e to (base + trilingualBonus + gnBonus))
+                        val base = if (e.nameLower == qLower) 1000 else 930
+                        scored.add(e to (base + officialBonus(e)))
                     }
                 }
             }
             if (qLoose.length >= 4) {
                 byLoose[qLoose]?.forEach { e ->
                     if (seen.add(e.slug)) {
-                        scored.add(e to 850)
+                        scored.add(e to (860 + officialBonus(e)))
                     }
                 }
             }
 
-            // 2. Prefix / substring scan if we need more hits
+            // 2. Multi-token village + district/DS disambiguation (e.g., "Medagama Kandy", "Elagolla Badulla")
+            if (tokens.size >= 2) {
+                val placePart = tokens.dropLast(1).joinToString(" ")
+                val regionPart = tokens.last()
+                val placeStrict = placePhoneticStrict(placePart)
+                val regionStrict = placePhoneticStrict(regionPart)
+                byStrict[placeStrict]?.forEach { e ->
+                    val dLow = districtsLower.getOrElse(e.distIdx.toInt()) { "" }
+                    val dsLow = dsLower.getOrElse(e.dsIdx.toInt()) { "" }
+                    val matchesRegion = dLow.startsWith(regionPart) ||
+                        dsLow.startsWith(regionPart) ||
+                        (regionStrict.length >= 3 && (placePhoneticStrict(dLow).startsWith(regionStrict) || placePhoneticStrict(dsLow).startsWith(regionStrict)))
+                    if (matchesRegion && seen.add(e.slug)) {
+                        scored.add(e to (1020 + officialBonus(e)))
+                    }
+                }
+            }
+
+            // 3. Prefix / substring scan
             if (scored.size < limit) {
                 for (e in entries) {
                     if (seen.contains(e.slug)) continue
@@ -322,9 +469,25 @@ class PlaceRepository(private val context: Context) {
                     }
                     if (score > 0) {
                         seen.add(e.slug)
-                        val trilingualBonus = if (e.nameSi.isNotEmpty() || e.nameTa.isNotEmpty()) 15 else 0
-                        scored.add(e to (score + trilingualBonus))
+                        scored.add(e to (score + officialBonus(e)))
                         if (scored.size >= 80) break
+                    }
+                }
+            }
+
+            // 4. Typo-tolerant phonetic bucket fallback (e.g. "Karachi" -> "Karachchi")
+            if (scored.isEmpty() && qStrict.length >= 4) {
+                val maxD = if (qStrict.length >= 7) 2 else 1
+                for ((bucketKey, bucketList) in byStrict) {
+                    if (abs(bucketKey.length - qStrict.length) > maxD) continue
+                    val d = boundedEditDist(qStrict, bucketKey, maxD)
+                    if (d <= maxD) {
+                        for (e in bucketList) {
+                            if (seen.add(e.slug)) {
+                                scored.add(e to (540 - d * 60 + officialBonus(e)))
+                            }
+                        }
+                        if (scored.size >= 24) break
                     }
                 }
             }
@@ -337,6 +500,7 @@ class PlaceRepository(private val context: Context) {
                 .thenBy { it.first.name }
         )
 
+        // Prioritize true homonyms so users searching "Uda Bowala" or "Elagolla" see all districts
         scored.take(limit).map { hydrate(it.first, officeRepo) }
     }
 
@@ -347,7 +511,7 @@ class PlaceRepository(private val context: Context) {
         lat: Double,
         lon: Double,
         offices: List<PostOfficeRecord>,
-        limit: Int = 8,
+        limit: Int = 10,
     ): List<NearbyOfficeHit> = withContext(Dispatchers.Default) {
         val hits = ArrayList<NearbyOfficeHit>(64)
         for (o in offices) {

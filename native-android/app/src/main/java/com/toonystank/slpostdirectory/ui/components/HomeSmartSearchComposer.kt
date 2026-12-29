@@ -56,7 +56,9 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mail
+import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -101,11 +103,13 @@ import androidx.compose.ui.unit.sp
 import com.toonystank.slpostdirectory.data.HolidaysEngine
 import com.toonystank.slpostdirectory.data.NativeSmartIntent
 import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
+import com.toonystank.slpostdirectory.data.PlaceRecord
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.RatesEngine
 import com.toonystank.slpostdirectory.data.SmartPredictChip
 import com.toonystank.slpostdirectory.data.SmartSearchEngine
 import com.toonystank.slpostdirectory.data.countryFlagEmoji
+import com.toonystank.slpostdirectory.data.formatShortDistance
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.theme.LocalLankaPostColors
 import com.toonystank.slpostdirectory.ui.theme.LocalPerformanceConfig
@@ -114,32 +118,32 @@ import kotlinx.coroutines.delay
 
 private fun cyclingExamplesFor(locale: String): List<String> = when (locale) {
     "si" -> listOf(
-        "කාර්යාල: \"Nuwara Eliya\", \"22200\"",
+        "කාර්යාල හෝ ගමක්: \"Nuwara Eliya\", \"Karachchi\"",
         "විදේශ ගාස්තු: \"Taiwan 5kg\"",
         "COD ගාස්තු: \"COD 5000 1kg\"",
         "විදේශ පාර්සල්: \"Australia 2kg\"",
-        "ප්‍රදේශය: \"Nugegoda\", \"Galle\"",
+        "ගම හෝ ප්‍රදේශය: \"Maiyawa\", \"Elagolla\"",
         "දේශීය ලිපි: \"500g letter\"",
         "තැපැල් කේත: \"00100\", \"20000\"",
         "පාර්සල් ලුහුබැඳීම: \"BD070817564LK\"",
     )
     "ta" -> listOf(
-        "நிலையம்: \"Nuwara Eliya\", \"22200\"",
+        "நிலையம் / கிராமம்: \"Nuwara Eliya\", \"Karachchi\"",
         "வெளிநாட்டு கட்டணம்: \"Taiwan 5kg\"",
         "COD கட்டணம்: \"COD 5000 1kg\"",
         "வெளிநாட்டு பார்சல்: \"Australia 2kg\"",
-        "பகுதி: \"Nugegoda\", \"Galle\"",
+        "கிராமம்: \"Maiyawa\", \"Elagolla\"",
         "உள்நாட்டு அஞ்சல்: \"500g letter\"",
         "குறியீடு: \"00100\", \"20000\"",
         "பொதி கண்காணிப்பு: \"BD070817564LK\"",
     )
     else -> listOf(
-        "Office or code: \"Nuwara Eliya\", \"22200\"",
+        "Office, village or code: \"Karachchi\", \"22200\"",
         "Try \"Taiwan 5kg\" · overseas rates",
         "Calculate COD: \"COD 5000 1kg\"",
-        "Try \"postage rates\" or \"holidays\"",
+        "Search any village: \"Maiyawa\", \"Elagolla\"",
         "Send abroad: \"USA 1kg\", \"UK 250g\"",
-        "Search area: \"Nugegoda\", \"Galle Fort\"",
+        "Search area: \"Nugegoda\", \"Uda Bowala\"",
         "Local post: \"500g registered letter\"",
         "Track parcel: \"BD070817564LK\"",
     )
@@ -164,6 +168,7 @@ fun HomeSmartSearchComposer(
     predictChips: List<SmartPredictChip>,
     officeMatches: List<PostOfficeRecord>,
     officeSuggestions: List<OfficeSuggestionHint> = emptyList(),
+    placeMatches: List<PlaceRecord> = emptyList(),
     ratesEngine: RatesEngine,
     currency: String,
     lkrPerUsd: Double,
@@ -181,6 +186,7 @@ fun HomeSmartSearchComposer(
     onOpenBrowse: (query: String, division: String?, only24Hour: Boolean) -> Unit,
     onOpenNews: () -> Unit,
     onOpenOffice: (PostOfficeRecord) -> Unit,
+    onOpenPlace: (PlaceRecord) -> Unit = {},
 ) {
     val colors = LocalLankaPostColors.current
     val strings = LocalAppStrings.current
@@ -1719,6 +1725,401 @@ fun HomeSmartSearchComposer(
                                             }
                                             if (idx < officeMatches.lastIndex) {
                                                 HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 4b. Offline Sri Lanka Villages & Localities (66,533 places)
+                                // Concept A Unified Stamp Spotlight when searching a village with no direct PO,
+                                // or compact Villages & Localities rows right underneath matching offices.
+                                if (placeMatches.isNotEmpty()) {
+                                    if (officeMatches.isEmpty()) {
+                                        var spotlightIdx by remember(placeMatches) { mutableIntStateOf(0) }
+                                        val primaryPlace = placeMatches.getOrElse(spotlightIdx) { placeMatches.first() }
+                                        val placeTypeLabel = when (primaryPlace.placeType) {
+                                            "GN_DIVISION" -> "GN DIVISION"
+                                            "DS_DIVISION" -> "DS DIVISION"
+                                            "TOWN" -> "TOWN"
+                                            "SUBURB" -> "SUBURB"
+                                            "HAMLET" -> "HAMLET"
+                                            "ESTATE" -> "ESTATE"
+                                            else -> "VILLAGE"
+                                        }
+                                        val localizedPlaceName = when (strings.code) {
+                                            "si" -> primaryPlace.nameSi.ifBlank { primaryPlace.name }
+                                            "ta" -> primaryPlace.nameTa.ifBlank { primaryPlace.name }
+                                            else -> primaryPlace.name
+                                        }
+                                        val locationMeta = listOf(primaryPlace.dsDivision, primaryPlace.district)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · ")
+                                        val noDirectLine = when (strings.code) {
+                                            "si" -> "${primaryPlace.name} හි සෘජු තැපැල් කාර්යාලයක් නොමැත"
+                                            "ta" -> "${primaryPlace.name} இல் நேரடி அஞ்சல் நிலையம் இல்லை"
+                                            else -> "No direct post office in ${primaryPlace.name}"
+                                        }
+                                        val ctaLabel = when (strings.code) {
+                                            "si" -> "ළඟම ශ්‍රී ලංකා තැපැල් කාර්යාල පෙන්වන්න"
+                                            "ta" -> "அருகிலுள்ள இலங்கை அஞ்சல் நிலையங்களைப் பார்க்க"
+                                            else -> "Showing the nearest Sri Lanka Post offices"
+                                        }
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(colors.card.copy(alpha = 0.98f)),
+                                        ) {
+                                            PostalStripeBar(type = "airmail", height = 4.dp)
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                // Header: Yellow VILLAGE badge + Place name
+                                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .background(colors.secondary)
+                                                                .border(1.dp, colors.frame.copy(alpha = 0.65f), CircleShape)
+                                                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.LocationOn,
+                                                                contentDescription = null,
+                                                                tint = colors.secondaryForeground,
+                                                                modifier = Modifier.size(11.dp),
+                                                            )
+                                                            Text(
+                                                                text = placeTypeLabel,
+                                                                color = colors.secondaryForeground,
+                                                                fontFamily = FontFamily.Monospace,
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                letterSpacing = 0.4.sp,
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = localizedPlaceName,
+                                                            color = colors.foreground,
+                                                            fontSize = 15.5.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = listOf(locationMeta, noDirectLine)
+                                                            .filter { it.isNotBlank() }
+                                                            .joinToString(" · "),
+                                                        color = colors.mutedForeground,
+                                                        fontSize = 11.sp,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+
+                                                // Top-3 Nearest Post Office cards (Concept A)
+                                                val topNearest = primaryPlace.nearestOffices.mapNotNull { h ->
+                                                    h.office?.let { h to it }
+                                                }.take(3)
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    topNearest.forEach { (hit, office) ->
+                                                        val effCode = office.postalCode.ifBlank { office.controllingCode }
+                                                        val viaSuffix = if (office.postalCode.isBlank() && office.controllingName.isNotBlank()) {
+                                                            " · via ${office.controllingName}"
+                                                        } else {
+                                                            ""
+                                                        }
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(9.dp))
+                                                                .background(colors.background.copy(alpha = 0.85f))
+                                                                .border(1.dp, colors.border, RoundedCornerShape(9.dp))
+                                                                .clickable {
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    focusManager.clearFocus()
+                                                                    onOpenOffice(office)
+                                                                }
+                                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Row(
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = office.name,
+                                                                        color = colors.foreground,
+                                                                        fontSize = 13.5.sp,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        modifier = Modifier.weight(1f, fill = false),
+                                                                    )
+                                                                    if (hit.isNearest) {
+                                                                        Text(
+                                                                            text = "NEAREST",
+                                                                            color = colors.primary,
+                                                                            fontFamily = FontFamily.Monospace,
+                                                                            fontSize = 8.5.sp,
+                                                                            fontWeight = FontWeight.ExtraBold,
+                                                                            modifier = Modifier
+                                                                                .clip(RoundedCornerShape(4.dp))
+                                                                                .background(colors.primary.copy(alpha = 0.14f))
+                                                                                .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Text(
+                                                                    text = "${formatShortDistance(hit.distanceKm)} · ${office.type}$viaSuffix",
+                                                                    color = colors.mutedForeground,
+                                                                    fontSize = 10.5.sp,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                            if (effCode.isNotBlank()) {
+                                                                Text(
+                                                                    text = effCode,
+                                                                    color = colors.foreground,
+                                                                    fontFamily = FontFamily.Monospace,
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    modifier = Modifier
+                                                                        .clip(RoundedCornerShape(6.dp))
+                                                                        .background(colors.card)
+                                                                        .border(1.dp, colors.frame.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Other matching villages / homonyms across districts (e.g. Uda Bowala Kandy vs Nuwara Eliya)
+                                                if (placeMatches.size > 1) {
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                                        itemVerticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = when (strings.code) {
+                                                                "si" -> "වෙනත් දිස්ත්‍රික්ක:"
+                                                                "ta" -> "மற்ற மாவட்டங்கள்:"
+                                                                else -> "Other matches:"
+                                                            },
+                                                            color = colors.mutedForeground,
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                        )
+                                                        placeMatches.take(4).forEachIndexed { idx, alt ->
+                                                            if (idx != spotlightIdx) {
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .clip(CircleShape)
+                                                                        .background(colors.muted.copy(alpha = 0.7f))
+                                                                        .border(1.dp, colors.border, CircleShape)
+                                                                        .clickable {
+                                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                            spotlightIdx = idx
+                                                                        }
+                                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                                ) {
+                                                                    Text(
+                                                                        text = "${alt.name} (${alt.district.ifBlank { alt.dsDivision }})",
+                                                                        color = colors.foreground,
+                                                                        fontSize = 10.5.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Full-width crimson CTA to dedicated PlaceDetailScreen
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(colors.primary)
+                                                        .border(1.5.dp, colors.frame, RoundedCornerShape(8.dp))
+                                                        .clickable {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            focusManager.clearFocus()
+                                                            onOpenPlace(primaryPlace)
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.NearMe,
+                                                        contentDescription = null,
+                                                        tint = colors.primaryForeground,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        text = ctaLabel,
+                                                        color = colors.primaryForeground,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                                        contentDescription = null,
+                                                        tint = colors.primaryForeground,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        // Both offices & villages matched (e.g. "Bowala" or "Peradeniya") — compact Uda Bowala style rows
+                                        HorizontalDivider(color = colors.border.copy(alpha = 0.7f))
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(colors.card.copy(alpha = 0.96f)),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colors.secondary.copy(alpha = 0.16f))
+                                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "VILLAGES & LOCALITIES",
+                                                    color = colors.foreground,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    letterSpacing = 0.7.sp,
+                                                )
+                                                Text(
+                                                    text = "Nearest post office",
+                                                    color = colors.mutedForeground,
+                                                    fontSize = 10.sp,
+                                                )
+                                            }
+                                            val compactPlaces = placeMatches.take(3)
+                                            compactPlaces.forEachIndexed { idx, place ->
+                                                val (primaryHit, effCode, viaName) = place.resolveEffectivePrimary()
+                                                val nearestSummary = if (primaryHit?.office != null) {
+                                                    val base = "Nearest: ${primaryHit.office.name} · ${formatShortDistance(primaryHit.distanceKm)}"
+                                                    if (viaName != null) "$base (via $viaName)" else base
+                                                } else {
+                                                    listOf(place.dsDivision, place.district).filter { it.isNotBlank() }.joinToString(" · ")
+                                                }
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            focusManager.clearFocus()
+                                                            onOpenPlace(place)
+                                                        }
+                                                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(30.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(colors.secondary.copy(alpha = 0.28f)),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.LocationOn,
+                                                            contentDescription = null,
+                                                            tint = colors.primary,
+                                                            modifier = Modifier.size(16.dp),
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = place.name,
+                                                                color = colors.foreground,
+                                                                fontSize = 13.5.sp,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f, fill = false),
+                                                            )
+                                                            if (place.district.isNotBlank()) {
+                                                                Text(
+                                                                    text = place.district,
+                                                                    color = colors.secondaryForeground,
+                                                                    fontSize = 9.5.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    modifier = Modifier
+                                                                        .clip(RoundedCornerShape(4.dp))
+                                                                        .background(colors.secondary.copy(alpha = 0.65f))
+                                                                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = nearestSummary,
+                                                            color = colors.mutedForeground,
+                                                            fontSize = 11.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    if (effCode.isNotBlank()) {
+                                                        Text(
+                                                            text = effCode,
+                                                            color = colors.foreground,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(colors.background)
+                                                                .border(1.dp, colors.frame.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = colors.mutedForeground,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                                if (idx < compactPlaces.lastIndex) {
+                                                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                                                }
                                             }
                                         }
                                     }

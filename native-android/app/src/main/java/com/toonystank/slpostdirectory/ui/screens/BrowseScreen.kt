@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Check
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.HighlightOff
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.LocationOn
@@ -91,6 +93,8 @@ import com.toonystank.slpostdirectory.data.OfficeSuggestionHint
 import com.toonystank.slpostdirectory.data.PlaceRecord
 import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
+import com.toonystank.slpostdirectory.data.formatDistanceLabel
+import com.toonystank.slpostdirectory.data.formatShortDistance
 import com.toonystank.slpostdirectory.i18n.LocalAppStrings
 import com.toonystank.slpostdirectory.ui.components.PostalStripeBar
 import com.toonystank.slpostdirectory.ui.components.StatusDotBadge
@@ -113,7 +117,9 @@ fun BrowseScreen(
     initialQuery: String,
     initialDivision: String?,
     initialOnly24Hour: Boolean = false,
+    initialOpenNearMe: Boolean = false,
     onOpenOffice: (PostOfficeRecord) -> Unit,
+    onOpenPlace: (PlaceRecord) -> Unit = {},
     onConsumeInitialFilters: () -> Unit,
 ) {
     val colors = LocalLankaPostColors.current
@@ -183,7 +189,24 @@ fun BrowseScreen(
             activeDivision = initialDivision
             only24Hour = initialOnly24Hour
             activeLetter = null
+            nearMeActive = false
+            nearMeHits = emptyList()
             pageLimit = 60
+            onConsumeInitialFilters()
+        }
+    }
+
+    LaunchedEffect(initialOpenNearMe, officesLoaded) {
+        if (initialOpenNearMe && officesLoaded) {
+            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasFine || hasCoarse) {
+                triggerNearMeGps()
+            } else {
+                nearMePermissionLauncher.launch(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                )
+            }
             onConsumeInitialFilters()
         }
     }
@@ -197,7 +220,7 @@ fun BrowseScreen(
     // Run 4,036-office search asynchronously on Dispatchers.Default (0 main-thread stalls while typing!)
     // Skip debounce on initial mount so navigating from Home never flashes an empty state.
     LaunchedEffect(
-        officesLoaded, query, searchMode, activeLetter, activeDivision, activeType, deliveryFilter, only24Hour, pageLimit,
+        officesLoaded, placesLoaded, query, searchMode, activeLetter, activeDivision, activeType, deliveryFilter, only24Hour, pageLimit,
     ) {
         if (!officesLoaded) {
             results = emptyList()
@@ -224,8 +247,9 @@ fun BrowseScreen(
         results = searchRes.offices
         totalCount = searchRes.total
         searchSuggestions = searchRes.suggestions
-        if (placeRepo != null && placesLoaded && query.trim().length >= 2) {
-            val foundPlaces = placeRepo.searchPlaces(query.trim(), officeRepo, limit = 6)
+        val qTrim = query.trim()
+        if (placeRepo != null && placesLoaded && qTrim.length >= 2 && !qTrim.all { it.isDigit() }) {
+            val foundPlaces = placeRepo.searchPlaces(qTrim, officeRepo, limit = 6)
             matchedPlaces = foundPlaces
             selectedPlaceIndex = 0
         } else {
@@ -284,7 +308,7 @@ fun BrowseScreen(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = if (searchMode == "division") "Town, city or division..." else "Office name or postcode...",
+                                text = if (searchMode == "division") "Town, village, city or division..." else "Office, village, or postcode...",
                                 color = colors.mutedForeground,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -403,8 +427,17 @@ fun BrowseScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val countLabel = when {
+                        !hasSearched -> "Searching..."
+                        nearMeActive && nearMeHits.isNotEmpty() -> "${nearMeHits.size} nearby"
+                        results.isEmpty() && matchedPlaces.isNotEmpty() -> {
+                            val activeP = matchedPlaces.getOrElse(selectedPlaceIndex) { matchedPlaces.first() }
+                            "${activeP.nearestOffices.size} nearest"
+                        }
+                        else -> "%,d offices".format(totalCount)
+                    }
                     Text(
-                        text = if (!hasSearched) "Searching..." else "%,d offices".format(totalCount),
+                        text = countLabel,
                         color = colors.mutedForeground,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
@@ -570,37 +603,83 @@ fun BrowseScreen(
                         )
                     }
                 }
-                items(nearMeHits, key = { it.office.slug }) { hit ->
+                items(nearMeHits.withIndex().toList(), key = { it.value.office.slug }) { (idx, hit) ->
+                    val effCode = hit.office.postalCode.ifBlank { hit.office.controllingCode }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(colors.card)
-                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                            .border(1.dp, if (idx == 0) colors.primary.copy(alpha = 0.6f) else colors.border, RoundedCornerShape(14.dp))
                             .clickable { onOpenOffice(hit.office) }
                             .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (idx == 0) {
+                                    Text(
+                                        "NEAREST",
+                                        color = Color.White,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.primary)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Text(
+                                    formatDistanceLabel(hit.distanceKm, strings.code),
+                                    color = colors.primary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                             Text(hit.office.name, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
                             Text(
-                                "${hit.office.type} · ${hit.office.division} · ${hit.distanceKm} km away",
+                                listOfNotNull(
+                                    hit.office.type,
+                                    hit.office.division.takeIf { it.isNotBlank() },
+                                    if (hit.office.postalCode.isBlank() && hit.office.controllingName.isNotBlank()) {
+                                        "via ${hit.office.controllingName} ${hit.office.controllingCode}"
+                                    } else {
+                                        null
+                                    },
+                                ).joinToString(" · "),
                                 color = colors.mutedForeground,
                                 fontSize = 12.sp,
                             )
                         }
-                        if (hit.office.postalCode.isNotBlank()) {
-                            Text(
-                                hit.office.postalCode,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
+                        if (effCode.isNotBlank()) {
+                            Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.muted)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("Postal Code", effCode))
+                                        Toast.makeText(context, "Copied $effCode", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    effCode,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.5.sp,
+                                )
+                                Icon(Icons.Outlined.ContentCopy, null, tint = colors.mutedForeground, modifier = Modifier.size(12.dp))
+                            }
                         }
                     }
                 }
@@ -625,34 +704,81 @@ fun BrowseScreen(
                         PostalStripeBar(type = "airmail", height = 6.dp)
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.secondary)
+                                            .border(1.dp, colors.frame, CircleShape)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.LocationOn, null, tint = colors.secondaryForeground, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            activePlace.placeType.replace("_", " "),
+                                            color = colors.secondaryForeground,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Text(
+                                        listOf(activePlace.dsDivision, activePlace.district, activePlace.province)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · "),
+                                        color = colors.mutedForeground,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (activePlace.gnCode.isNotBlank()) {
+                                        Text(
+                                            "GN ${activePlace.gnCode}",
+                                            color = colors.mutedForeground,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(colors.muted)
+                                                .border(1.dp, colors.border, RoundedCornerShape(5.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(colors.secondary)
-                                        .border(1.dp, colors.frame, CircleShape)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.background)
+                                        .border(1.dp, colors.frame.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                        .clickable { onOpenPlace(activePlace) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    Icon(Icons.Outlined.LocationOn, null, tint = colors.secondaryForeground, modifier = Modifier.size(12.dp))
                                     Text(
-                                        activePlace.placeType.replace("_", " "),
-                                        color = colors.secondaryForeground,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
+                                        "Details",
+                                        color = colors.foreground,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                     )
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                        null,
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
                                 }
-                                Text(
-                                    "${activePlace.dsDivision} · ${activePlace.district}",
-                                    color = colors.mutedForeground,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                             Text(activePlace.name, fontSize = 21.sp, fontWeight = FontWeight.Black)
                             val trilingual = listOf(activePlace.nameSi, activePlace.nameTa).filter { it.isNotBlank() }.joinToString(" · ")
@@ -660,7 +786,7 @@ fun BrowseScreen(
                                 Text(trilingual, color = colors.mutedForeground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Text(
-                                "No direct post office in ${activePlace.name} — Showing nearest Sri Lanka Post offices",
+                                "No direct post office in ${activePlace.name} — Showing the nearest Sri Lanka Post offices",
                                 color = colors.mutedForeground,
                                 fontSize = 12.sp,
                             )
@@ -686,7 +812,11 @@ fun BrowseScreen(
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                         Text(primaryNearest.office.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                                        Text("${primaryNearest.distanceKm} km away", color = colors.mutedForeground, fontSize = 11.5.sp)
+                                        Text(
+                                            formatDistanceLabel(primaryNearest.distanceKm, strings.code),
+                                            color = colors.mutedForeground,
+                                            fontSize = 11.5.sp,
+                                        )
                                     }
                                     if (effectiveCode.isNotBlank()) {
                                         Row(
@@ -711,22 +841,61 @@ fun BrowseScreen(
                             }
 
                             if (matchedPlaces.size > 1) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    matchedPlaces.forEachIndexed { idx, alt ->
-                                        if (idx != selectedPlaceIndex) {
-                                            Text(
-                                                text = "${alt.name} (${alt.district} · ${alt.dsDivision})",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(colors.muted)
-                                                    .clickable { selectedPlaceIndex = idx }
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                            )
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(
+                                        "ALSO IN OTHER DISTRICTS:",
+                                        color = colors.mutedForeground,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        matchedPlaces.forEachIndexed { idx, alt ->
+                                            if (idx != selectedPlaceIndex) {
+                                                val (_, altCode, _) = alt.resolveEffectivePrimary()
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(colors.muted)
+                                                        .border(1.dp, colors.border, CircleShape)
+                                                        .clickable { selectedPlaceIndex = idx }
+                                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "${alt.name} (${listOf(alt.district, alt.dsDivision).filter { it.isNotBlank() }.joinToString(" · ")})",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                    if (altCode.isNotBlank()) {
+                                                        Text(
+                                                            text = altCode,
+                                                            color = colors.mutedForeground,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
+                            }
+
+                            HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Outlined.Info, null, tint = colors.mutedForeground, modifier = Modifier.size(13.dp))
+                                Text(
+                                    "Distances are straight-line estimates. Official Sri Lanka Post delivery beats may differ — confirm with the local postmaster.",
+                                    color = colors.mutedForeground,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                )
                             }
                         }
                     }
@@ -745,7 +914,11 @@ fun BrowseScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 if (hit.isNearest) {
                                     Text(
                                         "NEAREST",
@@ -759,7 +932,38 @@ fun BrowseScreen(
                                             .padding(horizontal = 7.dp, vertical = 2.dp),
                                     )
                                 }
-                                Text("${hit.distanceKm} km away", color = colors.mutedForeground, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                if (hit.isNearestDelivery) {
+                                    Text(
+                                        "Nearest Delivery PO",
+                                        color = Color(0xFF166534),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFDCFCE7))
+                                            .border(1.dp, Color(0xFF86EFAC), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                                if (hit.isNearestMain) {
+                                    Text(
+                                        "Nearest Main PO",
+                                        color = Color(0xFF92400E),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFFEF3C7))
+                                            .border(1.dp, Color(0xFFFCD34D), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                                Text(
+                                    formatDistanceLabel(hit.distanceKm, strings.code),
+                                    color = colors.mutedForeground,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                )
                             }
                             Text(office.name, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(top = 3.dp))
                             Text(
@@ -806,6 +1010,116 @@ fun BrowseScreen(
                 contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 10.dp),
             ) {
+                // When searching a name that matches both offices AND villages (e.g. "Bowala"), show a tappable village banner
+                if (matchedPlaces.isNotEmpty() && query.trim().length >= 2) {
+                    item(key = "village_banner") {
+                        val topPlace = matchedPlaces.first()
+                        val (nearestHit, effCode, viaName) = topPlace.resolveEffectivePrimary()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.card)
+                                .border(1.5.dp, colors.frame, RoundedCornerShape(14.dp)),
+                        ) {
+                            PostalStripeBar(type = "airmail", height = 4.dp)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenPlace(topPlace) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(colors.secondary),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Outlined.LocationOn, null, tint = colors.secondaryForeground, modifier = Modifier.size(18.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = topPlace.placeType.replace("_", " "),
+                                                color = colors.secondaryForeground,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.secondary.copy(alpha = 0.7f))
+                                                    .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                            )
+                                            Text(
+                                                text = "${topPlace.name} · ${topPlace.district}",
+                                                color = colors.foreground,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (nearestHit?.office != null) {
+                                            val suffix = if (viaName != null) " (via $viaName)" else ""
+                                            Text(
+                                                text = "Nearest PO: ${nearestHit.office.name} · ${formatShortDistance(nearestHit.distanceKm)}$suffix",
+                                                color = colors.mutedForeground,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (effCode.isNotBlank()) {
+                                        Text(
+                                            text = effCode,
+                                            color = colors.foreground,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(colors.muted)
+                                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                }
+
+                                if (matchedPlaces.size > 1) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        matchedPlaces.drop(1).take(3).forEach { alt ->
+                                            Text(
+                                                text = "${alt.name} (${alt.district.ifBlank { alt.dsDivision }})",
+                                                color = colors.foreground,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.muted)
+                                                    .border(1.dp, colors.border, CircleShape)
+                                                    .clickable { onOpenPlace(alt) }
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (isWide) {
                     val rows = results.chunked(2)
                     items(rows, key = { pair -> pair.joinToString("_") { it.id } }, contentType = { "office_card_row" }) { pair ->

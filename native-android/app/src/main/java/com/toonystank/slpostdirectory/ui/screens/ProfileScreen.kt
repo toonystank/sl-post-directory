@@ -71,6 +71,8 @@ import com.toonystank.slpostdirectory.data.AdminApiClient
 import com.toonystank.slpostdirectory.data.AuthSessionState
 import com.toonystank.slpostdirectory.data.ContributorReputationDto
 import com.toonystank.slpostdirectory.data.OfficeRepository
+import com.toonystank.slpostdirectory.data.PlaceRecord
+import com.toonystank.slpostdirectory.data.PlaceRepository
 import com.toonystank.slpostdirectory.data.PostOfficeRecord
 import com.toonystank.slpostdirectory.data.UserBookmarkDto
 import com.toonystank.slpostdirectory.data.UserContributionDto
@@ -89,11 +91,13 @@ fun ProfileScreen(
     session: AuthSessionState,
     apiClient: AdminApiClient,
     officeRepo: OfficeRepository,
+    placeRepo: PlaceRepository,
     cachedBookmarks: List<UserBookmarkDto>,
     onProfileUpdated: (UserProfileDto) -> Unit,
     onBookmarksSynced: (List<UserBookmarkDto>) -> Unit,
     onOpenAdminDesk: () -> Unit,
     onOpenOffice: (PostOfficeRecord) -> Unit,
+    onOpenPlace: (PlaceRecord) -> Unit,
     onOpenPlaceSearch: (String) -> Unit,
     onSignedOut: () -> Unit,
 ) {
@@ -380,7 +384,14 @@ fun ProfileScreen(
                                 if (bm.targetType == "OFFICE") {
                                     officeRepo.getBySlug(bm.targetSlug)?.let(onOpenOffice)
                                 } else {
-                                    onOpenPlaceSearch(bm.label)
+                                    scope.launch {
+                                        val found = placeRepo.getBySlug(bm.targetSlug, officeRepo)
+                                        if (found != null) {
+                                            onOpenPlace(found)
+                                        } else {
+                                            onOpenPlaceSearch(bm.label)
+                                        }
+                                    }
                                 }
                             }
                             .padding(12.dp),
